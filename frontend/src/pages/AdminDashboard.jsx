@@ -1,0 +1,1754 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  Archive,
+  ArrowUpRight,
+  AlertTriangle,
+  AtSign,
+  ClipboardList,
+  Contact,
+  CalendarDays,
+  Check,
+  Clock3,
+  CircleDollarSign,
+  Eye,
+  LayoutDashboard,
+  LogOut,
+  Mail,
+  MessageCircle,
+  Package,
+  Pencil,
+  Phone,
+  Plus,
+  ReceiptText,
+  Search,
+  ShoppingBag,
+  Send,
+  Star,
+  Tag,
+  Trash2,
+  Users,
+  UserCheck,
+  UserX,
+  X,
+} from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import AppLoader from '../components/AppLoader'
+import AuthTransition from '../components/AuthTransition'
+import BrandLogo from '../components/BrandLogo'
+import ImageCropUploader from '../components/ImageCropUploader'
+import useAuth from '../context/useAuth'
+import { apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
+import { getWhatsAppUrl } from '../lib/contact'
+import { formatSaleCountdown, useSaleClock } from '../lib/sales'
+
+const emptyProduct = {
+  name: '',
+  department: 'menswear',
+  category: '',
+  brand: 'Dhaaga',
+  description: '',
+  features: '',
+  uses: '',
+  material: '',
+  dimensions: '',
+  careInstructions: '',
+  colors: [],
+  sizes: '',
+  imageUrl: '',
+  price: '',
+  compareAtPrice: '',
+  stock: '',
+  isFeatured: false,
+  isHotSale: false,
+  saleDiscountPercent: '',
+  saleStartsAt: '',
+  saleEndsAt: '',
+  isActive: true,
+}
+
+const productColorOptions = [
+  { name: 'Black', hex: '#252525' },
+  { name: 'White', hex: '#F7F5EF' },
+  { name: 'Navy', hex: '#273653' },
+  { name: 'Blue', hex: '#3977A8' },
+  { name: 'Red', hex: '#B44943' },
+  { name: 'Maroon', hex: '#743A46' },
+  { name: 'Green', hex: '#5D765A' },
+  { name: 'Olive', hex: '#82804B' },
+  { name: 'Beige', hex: '#D8C6A7' },
+  { name: 'Brown', hex: '#805B43' },
+  { name: 'Grey', hex: '#888A88' },
+  { name: 'Pink', hex: '#D695A1' },
+  { name: 'Yellow', hex: '#E1B94D' },
+  { name: 'Orange', hex: '#D47C43' },
+  { name: 'Purple', hex: '#78618C' },
+]
+
+const emptyContactSettings = {
+  contactEmail: '',
+  phoneNumber: '',
+  whatsappNumber: '',
+  tiktokUrl: '',
+  instagramUrl: '',
+  easypaisaAccountName: '',
+  easypaisaAccountNumber: '',
+  jazzcashAccountName: '',
+  jazzcashAccountNumber: '',
+  bankName: '',
+  bankAccountName: '',
+  bankAccountNumber: '',
+  bankIban: '',
+}
+
+const emptyCoupon = { code: '', discountPercent: '', expiresAt: '', productIds: [] }
+
+const statusTransitions = {
+  pending: ['confirmed', 'cancelled'],
+  confirmed: ['shipped', 'cancelled'],
+  shipped: ['delivered'],
+  delivered: [],
+  cancelled: [],
+}
+
+const LOW_STOCK_THRESHOLD = 5
+const formatDate = (date) => date ? new Date(date).toLocaleString() : 'Not yet'
+const formatComplaintDate = (date) => {
+  if (!date) return 'Not recorded'
+  const timestamp = new Date(date)
+  return Number.isNaN(timestamp.getTime())
+    ? 'Not recorded'
+    : new Intl.DateTimeFormat('en-PK', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Karachi',
+    }).format(timestamp)
+}
+const localDateTimeValue = (date = new Date()) => (
+  new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+)
+const pakistanDateValue = (date = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+  return `${values.year}-${values.month}-${values.day}`
+}
+const emptyPurchaseForm = () => ({
+  supplierName: '',
+  supplierPhone: '',
+  supplierEmail: '',
+  invoiceNumber: '',
+  purchasedAt: localDateTimeValue(),
+  amountPaid: '0',
+  paymentMethod: 'cash',
+  paymentReference: '',
+  notes: '',
+  items: [{ productId: '', quantity: '1', unitCost: '' }],
+})
+
+const fetchAdminData = () => Promise.all([
+  apiRequest('/admin/overview', { auth: true }),
+  apiRequest('/products/admin', { auth: true }),
+  apiRequest('/auth/admin/users', { auth: true }),
+  apiRequest('/auth/admin/users?status=archived', { auth: true }),
+  apiRequest('/orders/admin', { auth: true }),
+  apiRequest('/reviews/admin', { auth: true }),
+])
+
+const SaleScheduleStatus = ({ startsAt, endsAt }) => {
+  const [now, setNow] = useState(() => Date.now())
+  const start = Date.parse(startsAt || '')
+  const end = Date.parse(endsAt || '')
+
+  useEffect(() => {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= Date.now()) return undefined
+    const intervalId = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(intervalId)
+  }, [startsAt, endsAt, start, end])
+
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    return <p className="sale-schedule-status">Choose a valid start and end time to preview the sale.</p>
+  }
+  if (now < start) {
+    return <p className="sale-schedule-status sale-schedule-upcoming"><CalendarDays size={14} /> Sale starts in {formatSaleCountdown(Math.ceil((start - now) / 1000))}</p>
+  }
+  if (now < end) {
+    return <p className="sale-schedule-status sale-schedule-live"><CircleDollarSign size={14} /> Sale is live · ends in {formatSaleCountdown(Math.ceil((end - now) / 1000))}</p>
+  }
+  return <p className="sale-schedule-status">Sale ended. The regular product price is shown.</p>
+}
+
+const AdminDashboard = () => {
+  const navigate = useNavigate()
+  const { user, logout } = useAuth()
+  const [activeSection, setActiveSection] = useState('overview')
+  const [overview, setOverview] = useState(null)
+  const [products, setProducts] = useState([])
+  const [departmentCatalog, setDepartmentCatalog] = useState([])
+  const [departmentCatalogLoading, setDepartmentCatalogLoading] = useState(true)
+  const [users, setUsers] = useState([])
+  const [archivedUsers, setArchivedUsers] = useState([])
+  const [orders, setOrders] = useState([])
+  const [reviews, setReviews] = useState([])
+  const [complaints, setComplaints] = useState([])
+  const [complaintReplies, setComplaintReplies] = useState({})
+  const [complaintContactMethods, setComplaintContactMethods] = useState({})
+  const [openComplaintIds, setOpenComplaintIds] = useState({})
+  const [complaintLoading, setComplaintLoading] = useState(false)
+  const [complaintWorkingId, setComplaintWorkingId] = useState('')
+  const [editor, setEditor] = useState(null)
+  const [form, setForm] = useState(emptyProduct)
+  const [userEditor, setUserEditor] = useState(null)
+  const [userForm, setUserForm] = useState({ name: '', username: '', email: '', password: '' })
+  const [customerDetails, setCustomerDetails] = useState(null)
+  const [deletingUser, setDeletingUser] = useState(null)
+  const [deleteMode, setDeleteMode] = useState('archive')
+  const [deleteConfirmation, setDeleteConfirmation] = useState('')
+  const [contactForm, setContactForm] = useState(emptyContactSettings)
+  const [contactLoading, setContactLoading] = useState(false)
+  const [contactSaving, setContactSaving] = useState(false)
+  const [emailTesting, setEmailTesting] = useState(false)
+  const [coupons, setCoupons] = useState([])
+  const [couponForm, setCouponForm] = useState(emptyCoupon)
+  const [couponProductSearch, setCouponProductSearch] = useState('')
+  const [couponLoading, setCouponLoading] = useState(false)
+  const [couponSaving, setCouponSaving] = useState(false)
+  const [overviewSales, setOverviewSales] = useState(null)
+  const [overviewSalesLoading, setOverviewSalesLoading] = useState(true)
+  const [dailySales, setDailySales] = useState(null)
+  const [salesFrom, setSalesFrom] = useState(() => pakistanDateValue(new Date(Date.now() - 6 * 86400000)))
+  const [salesTo, setSalesTo] = useState(() => pakistanDateValue())
+  const [salesLoading, setSalesLoading] = useState(false)
+  const [supplierPurchases, setSupplierPurchases] = useState([])
+  const [purchaseForm, setPurchaseForm] = useState(emptyPurchaseForm)
+  const [purchaseLoading, setPurchaseLoading] = useState(false)
+  const [paymentPurchase, setPaymentPurchase] = useState(null)
+  const [supplierPayment, setSupplierPayment] = useState({ amount: '', method: 'cash', reference: '' })
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [isWorking, setIsWorking] = useState(false)
+  const [isSectionLoading, setIsSectionLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [signOutActive, setSignOutActive] = useState(false)
+  const sectionTimer = useRef(null)
+  const saleNow = useSaleClock(products)
+  const regularPrice = Number(form.price)
+  const discount = Number(form.saleDiscountPercent)
+  const salePrice = regularPrice * (100 - discount) / 100
+  const toggleProductColor = (option) => {
+    setForm((current) => {
+      const alreadySelected = current.colors.some((color) => color.name === option.name)
+      return {
+        ...current,
+        colors: alreadySelected
+          ? current.colors.filter((color) => color.name !== option.name)
+          : [...current.colors, { ...option, isAvailable: true }],
+      }
+    })
+  }
+  const setProductColorAvailability = (colorName, isAvailable) => {
+    setForm((current) => ({
+      ...current,
+      colors: current.colors.map((color) => (
+        color.name === colorName ? { ...color, isAvailable } : color
+      )),
+    }))
+  }
+  const activeCouponProducts = products.filter((product) => product.isActive)
+  const filteredCouponProducts = activeCouponProducts.filter((product) =>
+    product.name.toLowerCase().includes(couponProductSearch.trim().toLowerCase()),
+  )
+
+  const toggleCouponProduct = (productId) => {
+    setCouponForm((current) => ({
+      ...current,
+      productIds: current.productIds.includes(productId)
+        ? current.productIds.filter((id) => id !== productId)
+        : [...current.productIds, productId],
+    }))
+  }
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      const [overviewData, productData, userData, archivedUserData, orderData, reviewData] = await fetchAdminData()
+      setOverview(overviewData)
+      setProducts(productData)
+      setUsers(userData)
+      setArchivedUsers(archivedUserData)
+      setOrders(orderData)
+      setReviews(reviewData)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    fetchAdminData()
+      .then(([overviewData, productData, userData, archivedUserData, orderData, reviewData]) => {
+        if (!active) return
+        setOverview(overviewData)
+        setProducts(productData)
+        setUsers(userData)
+        setArchivedUsers(archivedUserData)
+        setOrders(orderData)
+        setReviews(reviewData)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    apiRequest('/products/categories')
+      .then((items) => {
+        if (active) setDepartmentCatalog(items)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setDepartmentCatalogLoading(false)
+      })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => () => {
+    if (sectionTimer.current) window.clearTimeout(sectionTimer.current)
+  }, [])
+
+  useEffect(() => {
+    if (activeSection !== 'complaints' || (!error && !notice)) return undefined
+    const timer = window.setTimeout(() => {
+      setError('')
+      setNotice('')
+    }, 2000)
+    return () => window.clearTimeout(timer)
+  }, [activeSection, error, notice])
+
+  useEffect(() => {
+    const refreshTimer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      fetchAdminData()
+        .then(([overviewData, productData, userData, archivedUserData, orderData, reviewData]) => {
+          setOverview(overviewData)
+          setProducts(productData)
+          setUsers(userData)
+          setArchivedUsers(archivedUserData)
+          setOrders(orderData)
+          setReviews(reviewData)
+        })
+        .catch((requestError) => setError(requestError.message))
+    }, 15000)
+    return () => window.clearInterval(refreshTimer)
+  }, [])
+
+  const lowStockProducts = products.filter((product) => (
+    product.isActive && product.stock <= LOW_STOCK_THRESHOLD
+  ))
+  const activeDepartment = departmentCatalog.find(({ slug }) => slug === form.department)
+  const overviewRevenueMax = Math.max(0, ...(overviewSales?.days || []).map(({ revenue }) => revenue))
+  const overviewSalesPoints = useMemo(() => {
+    const days = overviewSales?.days || []
+    const maximum = overviewRevenueMax || 1
+    return days.map((day, index) => ({
+      ...day,
+      x: 34 + (index * 632) / Math.max(days.length - 1, 1),
+      y: 190 - (day.revenue / maximum) * 142,
+    }))
+  }, [overviewRevenueMax, overviewSales])
+  const overviewSalesPath = overviewSalesPoints
+    .map(({ x, y }, index) => `${index === 0 ? 'M' : 'L'} ${x} ${y}`)
+    .join(' ')
+  const overviewSalesArea = overviewSalesPoints.length
+    ? `${overviewSalesPath} L ${overviewSalesPoints[overviewSalesPoints.length - 1].x} 208 L ${overviewSalesPoints[0].x} 208 Z`
+    : ''
+  const recentOrderStatuses = useMemo(() => {
+    const statuses = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled']
+    const colors = {
+      pending: '#f5ad3d',
+      confirmed: '#935bd0',
+      shipped: '#31b7e8',
+      delivered: '#42ca84',
+      cancelled: '#ef4f88',
+    }
+    const counts = (overview?.recentOrders || []).reduce((result, order) => {
+      result[order.status] = (result[order.status] || 0) + 1
+      return result
+    }, {})
+    const total = Object.values(counts).reduce((sum, count) => sum + count, 0)
+    const circumference = 2 * Math.PI * 43
+    let offset = 0
+    return statuses.map((status) => {
+      const count = counts[status] || 0
+      const length = total ? (count / total) * circumference : 0
+      const segment = { status, count, color: colors[status], length, offset }
+      offset += length
+      return segment
+    })
+  }, [overview?.recentOrders])
+
+  const sectionTitle = useMemo(() => ({
+    overview: 'Overview',
+    products: 'Products',
+    sales: 'Daily sales',
+    suppliers: 'Supplier purchases',
+    orders: 'Orders',
+    customers: 'Customers & activity',
+    archived: 'Archived customers',
+    complaints: 'Customer complaints',
+    contact: 'Contact & payment details',
+    coupons: 'Coupons',
+  })[activeSection], [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'contact') return undefined
+
+    let active = true
+    apiRequest('/settings/contact')
+      .then(({ settings }) => {
+        if (active) setContactForm({ ...emptyContactSettings, ...settings })
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setContactLoading(false)
+      })
+    return () => { active = false }
+  }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'complaints') return undefined
+
+    let active = true
+    apiRequest('/admin/complaints', { auth: true })
+      .then((items) => {
+        if (active) setComplaints(items)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setComplaintLoading(false)
+      })
+    return () => { active = false }
+  }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'coupons') return undefined
+
+    let active = true
+    apiRequest('/coupons/admin', { auth: true })
+      .then((couponData) => {
+        if (active) setCoupons(couponData)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setCouponLoading(false)
+      })
+    return () => { active = false }
+  }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'suppliers') return undefined
+    let active = true
+    apiRequest('/admin/purchases', { auth: true })
+      .then((purchaseData) => {
+        if (active) setSupplierPurchases(purchaseData)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setPurchaseLoading(false)
+      })
+    return () => { active = false }
+  }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'sales') return undefined
+    let active = true
+    apiRequest(`/admin/sales/daily?from=${encodeURIComponent(salesFrom)}&to=${encodeURIComponent(salesTo)}`, { auth: true })
+      .then((report) => {
+        if (active) setDailySales(report)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setSalesLoading(false)
+      })
+    return () => { active = false }
+  }, [activeSection, salesFrom, salesTo])
+
+  useEffect(() => {
+    if (activeSection !== 'overview') return undefined
+
+    let active = true
+    apiRequest(`/admin/sales/daily?from=${encodeURIComponent(salesFrom)}&to=${encodeURIComponent(salesTo)}`, { auth: true })
+      .then((report) => {
+        if (active) setOverviewSales(report)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setOverviewSalesLoading(false)
+      })
+    return () => { active = false }
+  }, [activeSection, salesFrom, salesTo])
+
+  const openEditor = (product = null) => {
+    setEditor(product || {})
+    const departmentSlug = product?.department
+      || departmentCatalog.find((department) => department.subcategories.some(({ name }) => name === product?.category))?.slug
+      || 'menswear'
+    setForm(product ? {
+      name: product.name,
+      department: departmentSlug,
+      category: product.category,
+      brand: product.brand,
+      description: product.description,
+      features: (product.features || []).join('\n'),
+      uses: (product.uses || []).join('\n'),
+      material: product.material || '',
+      dimensions: product.dimensions || '',
+      careInstructions: product.careInstructions || '',
+      colors: (product.colors || []).map((color) => ({
+        name: color.name,
+        hex: color.hex,
+        isAvailable: color.isAvailable !== false,
+      })),
+      sizes: (product.sizes || []).join('\n'),
+      imageUrl: product.imageUrl,
+      price: String(product.price),
+      compareAtPrice: product.compareAtPrice ? String(product.compareAtPrice) : '',
+      stock: String(product.stock),
+      isFeatured: product.isFeatured,
+      isHotSale: product.isHotSale || false,
+      saleDiscountPercent: product.saleDiscountPercent ? String(product.saleDiscountPercent) : '',
+      saleStartsAt: localDateTimeValue(
+        product.saleStartsAt && Date.parse(product.saleEndsAt || '') > Date.now()
+          ? new Date(product.saleStartsAt)
+          : new Date(),
+      ),
+      saleEndsAt: localDateTimeValue(
+        Date.parse(product.saleEndsAt || '') > Date.now()
+          ? new Date(product.saleEndsAt)
+          : new Date(Date.now() + 86400000),
+      ),
+      isActive: product.isActive,
+    } : emptyProduct)
+    setError('')
+  }
+
+  const saveProduct = async (event) => {
+    event.preventDefault()
+    setSubmitting(true)
+    setError('')
+    setNotice('')
+    const editing = Boolean(editor?._id)
+    try {
+      const data = await apiRequest(editing ? `/products/admin/${editor._id}` : '/products/admin', {
+        method: editing ? 'PATCH' : 'POST',
+        auth: true,
+        body: {
+          ...form,
+          price: Number(form.price),
+          compareAtPrice: form.compareAtPrice ? Number(form.compareAtPrice) : 0,
+          stock: Number(form.stock),
+          saleDiscountPercent: form.isHotSale ? Number(form.saleDiscountPercent) : 0,
+          saleStartsAt: form.isHotSale ? new Date(form.saleStartsAt).toISOString() : '',
+          saleEndsAt: form.isHotSale ? new Date(form.saleEndsAt).toISOString() : '',
+        },
+      })
+      setEditor(null)
+      setNotice(data.message)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const openUserEditor = (customer) => {
+    setUserEditor(customer)
+    setUserForm({ name: customer.name, username: customer.username || '', email: customer.email, password: '' })
+    setError('')
+  }
+
+  const saveUser = async (event) => {
+    event.preventDefault()
+    setIsWorking(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/auth/admin/users/${userEditor._id}`, {
+        method: 'PATCH',
+        auth: true,
+        body: {
+          ...userForm,
+          ...(userForm.username.trim() ? { username: userForm.username.trim() } : { username: undefined }),
+        },
+      })
+      setUserEditor(null)
+      setNotice(data.message)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const showCustomerDetails = async (customer) => {
+    setCustomerDetails({ user: customer, activity: [], orders: [], loading: true })
+    try {
+      const details = await apiRequest(`/auth/admin/users/${customer._id}/activity`, { auth: true })
+      setCustomerDetails({ ...details, loading: false })
+    } catch (requestError) {
+      setCustomerDetails(null)
+      setError(requestError.message)
+    }
+  }
+
+  const updatePurchaseItem = (index, key, value) => {
+    setPurchaseForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) => itemIndex === index ? { ...item, [key]: value } : item),
+    }))
+  }
+
+  const saveSupplierPurchase = async (event) => {
+    event.preventDefault()
+    setIsWorking(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest('/admin/purchases', {
+        method: 'POST',
+        auth: true,
+        body: {
+          ...purchaseForm,
+          purchasedAt: new Date(purchaseForm.purchasedAt).toISOString(),
+          amountPaid: Number(purchaseForm.amountPaid),
+          items: purchaseForm.items.map((item) => ({
+            productId: item.productId,
+            quantity: Number(item.quantity),
+            unitCost: Number(item.unitCost),
+          })),
+        },
+      })
+      setNotice(data.message)
+      setPurchaseForm(emptyPurchaseForm())
+      const [purchaseData, productData] = await Promise.all([
+        apiRequest('/admin/purchases', { auth: true }),
+        apiRequest('/products/admin', { auth: true }),
+      ])
+      setSupplierPurchases(purchaseData)
+      setProducts(productData)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const saveSupplierPayment = async (event) => {
+    event.preventDefault()
+    if (!paymentPurchase) return
+    setIsWorking(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/admin/purchases/${paymentPurchase._id}/payments`, {
+        method: 'POST',
+        auth: true,
+        body: { ...supplierPayment, amount: Number(supplierPayment.amount) },
+      })
+      setNotice(data.message)
+      setPaymentPurchase(null)
+      setSupplierPayment({ amount: '', method: 'cash', reference: '' })
+      setSupplierPurchases(await apiRequest('/admin/purchases', { auth: true }))
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const toggleUserActive = async (customer) => {
+    const isActive = customer.isActive !== false
+    if (isActive && !window.confirm(`Deactivate ${customer.name}? They will no longer be able to sign in or place orders.`)) return
+    setIsWorking(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/auth/admin/users/${customer._id}`, {
+        method: 'PATCH',
+        auth: true,
+        body: { isActive: !isActive },
+      })
+      setNotice(data.message)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const openUserDelete = (customer, isArchived = false) => {
+    setDeletingUser(customer)
+    setDeleteMode(isArchived ? 'permanent' : 'archive')
+    setDeleteConfirmation('')
+    setError('')
+  }
+
+  const deleteUser = async (event) => {
+    event.preventDefault()
+    if (deleteConfirmation.trim().toLowerCase() !== deletingUser.email.toLowerCase()) {
+      setError('Enter the user email exactly to confirm this action.')
+      return
+    }
+
+    setIsWorking(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/auth/admin/users/${deletingUser._id}`, {
+        method: 'DELETE',
+        auth: true,
+        body: { mode: deleteMode },
+      })
+      setDeletingUser(null)
+      setDeleteConfirmation('')
+      setNotice(data.message)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const restoreUser = async (customer) => {
+    setIsWorking(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/auth/admin/users/${customer._id}`, {
+        method: 'PATCH',
+        auth: true,
+        body: { isActive: true },
+      })
+      setNotice(`${data.message} ${customer.name} is back in customer accounts.`)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const saveContactSettings = async (event) => {
+    event.preventDefault()
+    setContactSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest('/settings/contact', {
+        method: 'PUT',
+        auth: true,
+        body: contactForm,
+      })
+      setContactForm(data.settings)
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setContactSaving(false)
+    }
+  }
+
+  const testEmailDelivery = async () => {
+    setEmailTesting(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest('/admin/email/test', { method: 'POST', auth: true })
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setEmailTesting(false)
+    }
+  }
+
+  const saveCoupon = async (event) => {
+    event.preventDefault()
+    setCouponSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest('/coupons/admin', {
+        method: 'POST',
+        auth: true,
+        body: {
+          ...couponForm,
+          code: couponForm.code.trim().toUpperCase(),
+          discountPercent: Number(couponForm.discountPercent),
+          expiresAt: couponForm.expiresAt ? new Date(couponForm.expiresAt).toISOString() : '',
+          productIds: couponForm.productIds,
+        },
+      })
+      setCoupons((current) => [{
+        ...data.coupon,
+        usageCount: 0,
+        uniqueCustomerCount: 0,
+        reliefByCurrency: { PKR: 0 },
+      }, ...current])
+      setCouponForm(emptyCoupon)
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setCouponSaving(false)
+    }
+  }
+
+  const toggleCoupon = async (coupon) => {
+    setIsWorking(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/coupons/admin/${coupon._id}`, {
+        method: 'PATCH',
+        auth: true,
+        body: { isActive: !coupon.isActive },
+      })
+      setCoupons((current) => current.map((item) => item._id === coupon._id ? { ...item, ...data.coupon } : item))
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const removeCoupon = async (coupon) => {
+    if (!window.confirm(`Delete coupon ${coupon.code}?`)) return
+    setIsWorking(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/coupons/admin/${coupon._id}`, {
+        method: 'DELETE',
+        auth: true,
+      })
+      setCoupons((current) => current.filter((item) => item._id !== coupon._id))
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const archiveProduct = async (product) => {
+    if (!window.confirm(`Remove "${product.name}" from the storefront? Past orders will be kept.`)) return
+    setError('')
+    setNotice('')
+    setIsWorking(true)
+    try {
+      const data = await apiRequest(`/products/admin/${product._id}`, { method: 'DELETE', auth: true })
+      setNotice(data.message)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const changeOrderStatus = async (order, status) => {
+    setError('')
+    setNotice('')
+    setIsWorking(true)
+    try {
+      const data = await apiRequest(`/orders/admin/${order._id}/status`, {
+        method: 'PATCH',
+        auth: true,
+        body: { status },
+      })
+      setNotice(data.message)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const changeComplaintStatus = async (complaint, status) => {
+    setComplaintWorkingId(complaint._id)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/admin/complaints/${complaint._id}/status`, {
+        method: 'PATCH',
+        auth: true,
+        body: { status },
+      })
+      setComplaints((current) => current.map((item) => item._id === complaint._id ? data.complaint : item))
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setComplaintWorkingId('')
+    }
+  }
+
+  const replyToComplaint = async (event, complaint) => {
+    event.preventDefault()
+    const message = (complaintReplies[complaint._id] || '').trim()
+    if (!message) return
+    setComplaintWorkingId(complaint._id)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/admin/complaints/${complaint._id}/replies`, {
+        method: 'POST',
+        auth: true,
+        body: { message },
+      })
+      setComplaints((current) => current.map((item) => item._id === complaint._id ? data.complaint : item))
+      if (data.replyEmailSent) {
+        setComplaintReplies((current) => ({ ...current, [complaint._id]: '' }))
+        setNotice(data.message)
+      } else {
+        setError(data.message)
+      }
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setComplaintWorkingId('')
+    }
+  }
+
+  const changeOrderPaymentStatus = async (order, paymentStatus) => {
+    setError('')
+    setNotice('')
+    setIsWorking(true)
+    try {
+      const data = await apiRequest(`/orders/admin/${order._id}/payment-status`, {
+        method: 'PATCH',
+        auth: true,
+        body: { paymentStatus },
+      })
+      setNotice(data.message)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
+  const switchSection = (section) => {
+    if (section === activeSection) return
+    setActiveSection(section)
+    setContactLoading(section === 'contact')
+    setCouponLoading(section === 'coupons')
+    setSalesLoading(section === 'sales')
+    setPurchaseLoading(section === 'suppliers')
+    setComplaintLoading(section === 'complaints')
+    setNotice('')
+    setError('')
+    setIsSectionLoading(true)
+    if (sectionTimer.current) window.clearTimeout(sectionTimer.current)
+    sectionTimer.current = window.setTimeout(() => setIsSectionLoading(false), 350)
+  }
+
+  const signOut = () => {
+    setSignOutActive(true)
+    window.setTimeout(() => {
+      logout()
+      navigate('/')
+    }, 3000)
+  }
+
+  const navigation = [
+    { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { key: 'products', label: 'Products', icon: Package },
+    { key: 'sales', label: 'Daily sales', icon: CalendarDays },
+    { key: 'suppliers', label: 'Supplier purchases', icon: ReceiptText },
+    { key: 'coupons', label: 'Coupons', icon: Tag },
+    { key: 'orders', label: 'Orders', icon: ClipboardList },
+    { key: 'complaints', label: 'Complaints', icon: MessageCircle },
+    { key: 'reviews', label: 'Customer reviews', icon: Star },
+    { key: 'customers', label: 'Customers & activity', icon: Users },
+    { key: 'archived', label: 'Archived customers', icon: Archive },
+    { key: 'contact', label: 'Contact details', icon: Contact },
+  ]
+
+  return (
+    <div className="admin-shell">
+      <AuthTransition mode="signout" active={signOutActive} />
+      {(submitting || isWorking || isSectionLoading || contactSaving || couponSaving) && (
+        <AppLoader label={isWorking ? 'Updating your store' : isSectionLoading ? 'Opening this section' : contactSaving ? 'Saving contact details' : couponSaving ? 'Saving coupon' : editor?._id ? 'Saving product changes' : 'Adding your product'} />
+      )}
+      <aside className="admin-sidebar">
+        <Link className="admin-brand" to="/"><BrandLogo compact className="admin-brand-logo" /><strong>DHAAGA <i>ADMIN</i></strong></Link>
+        <p className="admin-nav-label">WORKSPACE</p>
+        <nav className="admin-nav" aria-label="Admin sections">
+          {navigation.map(({ key, label, icon: Icon }) => (
+            <button type="button" className={`admin-nav-item${activeSection === key ? ' active' : ''}${key === 'complaints' ? ' complaints-nav-item' : ''}`} key={key} onClick={() => switchSection(key)}>
+              <Icon size={18} /><span>{label}</span>
+              {key === 'orders' && overview?.stats?.orders > 0 && <small>{overview.stats.orders}</small>}
+              {key === 'products' && lowStockProducts.length > 0 && <small className="low-stock-count">{lowStockProducts.length}</small>}
+              {key === 'archived' && archivedUsers.length > 0 && <small>{archivedUsers.length}</small>}
+              {key === 'complaints' && complaints.filter(({ status }) => status === 'received').length > 0 && <small>{complaints.filter(({ status }) => status === 'received').length}</small>}
+            </button>
+          ))}
+        </nav>
+        <div className="admin-sidebar-bottom">
+          <div className="admin-user-chip"><span className="admin-user-avatar">{user?.avatarUrl ? <img src={resolveMediaUrl(user.avatarUrl)} alt="" /> : user?.name?.slice(0, 1).toUpperCase() || 'A'}</span><div><strong>{user?.name}</strong><small>Administrator</small></div></div>
+          <button type="button" onClick={signOut} className="admin-signout"><LogOut size={17} /> Sign out</button>
+          <Link className="back-to-store" to="/"><ArrowLeft size={16} /> Back to storefront</Link>
+        </div>
+      </aside>
+
+      <main className="admin-main">
+        <header className="admin-topbar"><div><p className="eyebrow">Dhaaga Studio / Workspace</p><h1>{sectionTitle}</h1></div><Link to="/" className="secondary-button"><ArrowLeft size={15} /> View storefront</Link></header>
+        <div className="admin-content">
+          {error && <p className="admin-alert error" role="alert">{error}</p>}
+          {notice && <p className="admin-alert success" role="status">{notice}</p>}
+          {loading && !overview && <div className="admin-loading"><AppLoader label="Loading your store dashboard" /></div>}
+
+          {!loading && activeSection === 'overview' && overview && (
+            <>
+              {lowStockProducts.length > 0 && (
+                <section className="low-stock-alert" aria-live="polite">
+                  <div className="low-stock-heading">
+                    <span className="low-stock-icon"><AlertTriangle size={18} /></span>
+                    <div><p className="eyebrow">Inventory notice</p><h2>{lowStockProducts.length} product{lowStockProducts.length === 1 ? '' : 's'} need restocking</h2></div>
+                    <span className="low-stock-threshold">Alert at {LOW_STOCK_THRESHOLD} or fewer</span>
+                  </div>
+                  <div className="low-stock-list">
+                    {lowStockProducts.map((product) => (
+                      <div className="low-stock-row" key={product._id}>
+                        <div><strong>{product.name}</strong><small>ID: {product._id} · {product.stock} left — please arrange replenishment.</small></div>
+                        <button className="small-action danger" type="button" onClick={() => openEditor(product)}>Update stock</button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <div className="stats-grid dashboard-metrics">
+                {[
+                  { label: 'PKR order revenue', value: formatPrice(overview.stats.revenue), icon: ShoppingBag },
+                  { label: 'Orders placed', value: overview.stats.orders, icon: ClipboardList },
+                  { label: 'Active products', value: overview.stats.products, icon: Package },
+                  { label: 'Registered customers', value: overview.stats.users, icon: Users },
+                ].map(({ label, value, icon: Icon }, index) => <article className={`stat-card dashboard-metric-card dashboard-metric-${index + 1}`} key={label}><span className="stat-icon"><Icon size={19} /></span><span className="stat-label">{label}</span><strong>{value}</strong></article>)}
+              </div>
+              <div className="admin-analytics-grid">
+                <section className="admin-panel dashboard-chart-card">
+                  <div className="dashboard-section-heading"><div><p className="eyebrow">Store performance</p><h2>Revenue analytics</h2></div><span className="dashboard-period-pill">{overviewSales ? `${new Date(`${overviewSales.from}T12:00:00`).toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })} – ${new Date(`${overviewSales.to}T12:00:00`).toLocaleDateString('en-PK', { day: 'numeric', month: 'short' })}` : 'Last 7 days'}</span></div>
+                  {overviewSalesLoading ? (
+                    <div className="admin-analytics-loading"><AppLoader label="Loading sales analytics" /></div>
+                  ) : overviewSales && overviewSales.days.length > 0 ? (
+                    <>
+                      <div className="dashboard-chart-summary"><strong>{formatPrice(overviewSales.totalRevenue, overviewSales.currency)}</strong><span>Daily paid and delivered orders · PKR</span></div>
+                      <div className="dashboard-chart-stage">
+                        <svg className="dashboard-revenue-svg" viewBox="0 0 700 252" role="img" aria-label="Daily revenue for the last seven days">
+                          <defs>
+                            <linearGradient id="dashboard-revenue-fill" x1="0" x2="0" y1="0" y2="1">
+                              <stop offset="0%" stopColor="#ef4f88" stopOpacity=".28" />
+                              <stop offset="100%" stopColor="#935bd0" stopOpacity=".015" />
+                            </linearGradient>
+                            <linearGradient id="dashboard-revenue-line" x1="0" x2="1" y1="0" y2="0">
+                              <stop offset="0%" stopColor="#f04c91" />
+                              <stop offset="100%" stopColor="#8e5ee7" />
+                            </linearGradient>
+                          </defs>
+                          {[54, 96, 138, 180, 208].map((y) => <line className="dashboard-chart-gridline" key={y} x1="24" x2="676" y1={y} y2={y} />)}
+                          {overviewSalesArea && <path className="dashboard-chart-area" d={overviewSalesArea} fill="url(#dashboard-revenue-fill)" />}
+                          {overviewSalesPath && <path className="dashboard-chart-line" d={overviewSalesPath} stroke="url(#dashboard-revenue-line)" />}
+                          {overviewSalesPoints.map(({ date, x, y }, index) => (
+                            <g className="dashboard-chart-point" key={date} style={{ '--point-delay': `${index * 90}ms` }}>
+                              <circle className="dashboard-chart-point-halo" cx={x} cy={y} r="8" />
+                              <circle className="dashboard-chart-point-dot" cx={x} cy={y} r="3.5" />
+                              <text className="dashboard-chart-date" x={x} y="238" textAnchor="middle">{new Date(`${date}T12:00:00`).toLocaleDateString('en-PK', { weekday: 'short' })}</text>
+                            </g>
+                          ))}
+                        </svg>
+                      </div>
+                      {overviewSales.totalRevenue === 0 && <p className="admin-analytics-empty">No paid sales in this date range yet.</p>}
+                    </>
+                  ) : (
+                    <p className="admin-analytics-empty">Sales data is not available for this date range.</p>
+                  )}
+                </section>
+                <section className="admin-panel dashboard-status-card">
+                  <div className="dashboard-section-heading"><div><p className="eyebrow">Order activity</p><h2>Recent order mix</h2></div></div>
+                  <p className="dashboard-status-caption">Status breakdown of the latest {overview.recentOrders.length} orders</p>
+                  <div className="dashboard-donut-layout">
+                    <div className="dashboard-donut-wrap">
+                      <svg className="dashboard-donut" viewBox="0 0 120 120" role="img" aria-label={`Order statuses for ${overview.recentOrders.length} recent orders`}>
+                        <circle className="dashboard-donut-track" cx="60" cy="60" r="43" />
+                        {recentOrderStatuses.filter(({ count }) => count > 0).map(({ status, color, length, offset }) => (
+                          <circle
+                            className="dashboard-donut-segment"
+                            key={status}
+                            cx="60"
+                            cy="60"
+                            r="43"
+                            stroke={color}
+                            strokeDasharray={`${length} ${2 * Math.PI * 43 - length}`}
+                            strokeDashoffset={-offset}
+                          />
+                        ))}
+                      </svg>
+                      <div className="dashboard-donut-total"><strong>{overview.recentOrders.length}</strong><span>orders</span></div>
+                    </div>
+                    <ul className="dashboard-status-legend">
+                      {recentOrderStatuses.filter(({ count }) => count > 0).map(({ status, count, color }) => (
+                        <li key={status}><span className="dashboard-status-dot" style={{ backgroundColor: color }} /><span>{status[0].toUpperCase() + status.slice(1)}</span><strong>{count}</strong></li>
+                      ))}
+                    </ul>
+                  </div>
+                  {overview.recentOrders.length === 0 && <p className="admin-analytics-empty">New order activity will appear here.</p>}
+                </section>
+              </div>
+              <div className="admin-panels dashboard-lower-panels">
+                <section className="admin-panel">
+                  <div className="panel-heading"><div><span className="eyebrow">Latest activity</span><h2>Recent customers</h2></div><button className="text-button dashboard-view-all" type="button" onClick={() => switchSection('customers')}><span>All customers</span><ArrowUpRight size={14} /></button></div>
+                  {overview.recentUsers.length === 0 ? <p className="table-empty">No customers have registered yet.</p> : overview.recentUsers.map((customer) => <div className="mini-row" key={customer._id}><span className="avatar">{customer.name.slice(0, 1).toUpperCase()}</span><div className="mini-row-main"><strong>{customer.name}</strong><small>{customer.email}</small></div><span className="mini-date">{formatDate(customer.lastLoginAt)}</span></div>)}
+                </section>
+                <section className="admin-panel">
+                  <div className="panel-heading"><div><span className="eyebrow">Store activity</span><h2>Recent orders</h2></div><button className="text-button dashboard-view-all" type="button" onClick={() => switchSection('orders')}><span>All orders</span><ArrowUpRight size={14} /></button></div>
+                  {overview.recentOrders.length === 0 ? <p className="table-empty">Your first order will appear here.</p> : (
+                    <div className="dashboard-order-table-wrap">
+                      <table className="dashboard-order-table">
+                        <thead><tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th></tr></thead>
+                        <tbody>{overview.recentOrders.slice(0, 5).map((order) => (
+                          <tr key={order._id}>
+                            <td>{order.orderNumber}</td>
+                            <td>{order.user?.name || 'Customer'}</td>
+                            <td>{formatPrice(order.total, order.currency || 'PKR')}</td>
+                            <td><span className={`dashboard-order-status status-${order.status}`}>{order.status}</span></td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </div>
+            </>
+          )}
+
+          {!loading && activeSection === 'products' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading"><div><span className="eyebrow">Your catalog</span><h2>Manage products</h2></div><button className="primary-button compact-button" type="button" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor()}><Plus size={16} /> Add product</button></div>
+              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Product</th><th>Department / subcategory</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+                {products.map((product) => <tr className="admin-product-row" key={product._id}>
+                  <td><div className="admin-product-cell"><img src={resolveMediaUrl(product.imageUrl)} alt="" /><span><strong>{product.name}</strong><small>{product.brand}</small></span></div></td>
+                  <td>{departmentCatalog.find(({ slug }) => slug === product.department)?.name || product.department}<small className="table-subline">{product.category}</small></td><td>{formatPrice(product.price)}{product.isHotSale && <small className="sale-admin-note">{Date.parse(product.saleStartsAt || '') > saleNow ? `Scheduled · ${product.saleDiscountPercent}% off` : Date.parse(product.saleEndsAt || '') > saleNow ? `Hot Sale · ${product.saleDiscountPercent}% off · ${formatPrice(product.price * (100 - product.saleDiscountPercent) / 100)}` : 'Hot Sale ended'}</small>}</td><td><span className={product.isActive && product.stock <= LOW_STOCK_THRESHOLD ? 'stock-quantity low' : 'stock-quantity'}>{product.stock}</span>{product.isActive && product.stock <= LOW_STOCK_THRESHOLD && <small className="stock-warning-label">Restock soon</small>}</td>
+                  <td><span className={product.isActive ? 'status-pill status-delivered' : 'status-pill status-cancelled'}>{product.isActive ? 'Live' : 'Hidden'}</span></td>
+                  <td><div className="table-actions product-row-actions"><button type="button" className="small-action" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor(product)}><Pencil size={13} aria-hidden="true" /><span>Edit</span></button>{product.isActive && <button type="button" className="small-action danger" onClick={() => archiveProduct(product)}><Archive size={14} aria-hidden="true" /><span>Hide</span></button>}</div></td>
+                </tr>)}
+                {products.length === 0 && <tr><td className="table-empty" colSpan="6">No products in your catalog yet.</td></tr>}
+              </tbody></table></div>
+            </section>
+          )}
+
+          {!loading && activeSection === 'sales' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading"><div><span className="eyebrow">Revenue tracking · PKR</span><h2>Daily sales performance</h2></div></div>
+              <div className="sales-date-filter">
+                <label>From<input type="date" value={salesFrom} max={salesTo} onChange={(event) => { setSalesLoading(true); setSalesFrom(event.target.value) }} /></label>
+                <label>To<input type="date" value={salesTo} min={salesFrom} max={pakistanDateValue()} onChange={(event) => { setSalesLoading(true); setSalesTo(event.target.value) }} /></label>
+                <span>Paid orders and delivered cash-on-delivery orders are included.</span>
+              </div>
+              {salesLoading ? <div className="contact-settings-loading"><AppLoader label="Calculating daily sales" /></div> : dailySales && (
+                <>
+                  <div className="sales-summary">
+                    <article><span><CircleDollarSign size={17} /> Revenue in range</span><strong>{formatPrice(dailySales.totalRevenue, dailySales.currency)}</strong></article>
+                    <article><span><ShoppingBag size={17} /> Orders counted</span><strong>{dailySales.totalOrders}</strong></article>
+                  </div>
+                  <div className="admin-table-wrap"><table className="admin-table sales-daily-table"><thead><tr><th>Date</th><th>Revenue</th><th>Orders</th></tr></thead><tbody>
+                    {dailySales.days.map((day) => <tr key={day.date}><td>{new Date(`${day.date}T12:00:00`).toLocaleDateString()}</td><td>{formatPrice(day.revenue, dailySales.currency)}</td><td>{day.orders}</td></tr>)}
+                  </tbody></table></div>
+                  <p className="contact-form-note sales-report-basis">{dailySales.basis} Reporting dates use Pakistan Standard Time.</p>
+                </>
+              )}
+            </section>
+          )}
+
+          {!loading && activeSection === 'suppliers' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading"><div><span className="eyebrow">Purchases & payables</span><h2>Supplier purchase ledger</h2></div><span className="panel-count">{supplierPurchases.length} purchases</span></div>
+              <form className="supplier-purchase-form" onSubmit={saveSupplierPurchase}>
+                <label>Supplier / company<input required maxLength={120} value={purchaseForm.supplierName} onChange={(event) => setPurchaseForm({ ...purchaseForm, supplierName: event.target.value })} /></label>
+                <label>Phone<input type="tel" maxLength={30} value={purchaseForm.supplierPhone} onChange={(event) => setPurchaseForm({ ...purchaseForm, supplierPhone: event.target.value })} /></label>
+                <label>Email<input type="email" maxLength={254} value={purchaseForm.supplierEmail} onChange={(event) => setPurchaseForm({ ...purchaseForm, supplierEmail: event.target.value })} /></label>
+                <label>Invoice number<input maxLength={80} value={purchaseForm.invoiceNumber} onChange={(event) => setPurchaseForm({ ...purchaseForm, invoiceNumber: event.target.value })} /></label>
+                <label>Purchase date<input type="datetime-local" required value={purchaseForm.purchasedAt} onChange={(event) => setPurchaseForm({ ...purchaseForm, purchasedAt: event.target.value })} /></label>
+                <fieldset className="supplier-items-field editor-wide">
+                  <legend>Products purchased</legend>
+                  {purchaseForm.items.map((item, index) => (
+                    <div className="supplier-item-row" key={`supplier-item-${index}`}>
+                      <label>Product<select required value={item.productId} onChange={(event) => updatePurchaseItem(index, 'productId', event.target.value)}><option value="">Select a product</option>{products.filter((product) => product.isActive).map((product) => <option value={product._id} key={product._id}>{product.name}</option>)}</select></label>
+                      <label>Quantity<input type="number" min="1" max="100000" step="1" required value={item.quantity} onChange={(event) => updatePurchaseItem(index, 'quantity', event.target.value)} /></label>
+                      <label>Unit cost (PKR)<input type="number" min="0" max="100000000" step="0.01" required value={item.unitCost} onChange={(event) => updatePurchaseItem(index, 'unitCost', event.target.value)} /></label>
+                      {purchaseForm.items.length > 1 && <button className="small-action danger" type="button" onClick={() => setPurchaseForm({ ...purchaseForm, items: purchaseForm.items.filter((_, itemIndex) => itemIndex !== index) })} aria-label="Remove purchase item"><Trash2 size={14} /></button>}
+                    </div>
+                  ))}
+                  <button className="text-button supplier-add-item" type="button" onClick={() => setPurchaseForm({ ...purchaseForm, items: [...purchaseForm.items, { productId: '', quantity: '1', unitCost: '' }] })}><Plus size={14} /> Add another product</button>
+                </fieldset>
+                <label>Paid now (PKR)<input type="number" min="0" step="0.01" required value={purchaseForm.amountPaid} onChange={(event) => setPurchaseForm({ ...purchaseForm, amountPaid: event.target.value })} /></label>
+                <label>Payment method<select value={purchaseForm.paymentMethod} onChange={(event) => setPurchaseForm({ ...purchaseForm, paymentMethod: event.target.value })}><option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="other">Other</option></select></label>
+                <label>Payment reference<input maxLength={100} value={purchaseForm.paymentReference} onChange={(event) => setPurchaseForm({ ...purchaseForm, paymentReference: event.target.value })} /></label>
+                <label className="editor-wide">Notes<textarea rows="2" maxLength={1000} value={purchaseForm.notes} onChange={(event) => setPurchaseForm({ ...purchaseForm, notes: event.target.value })} /></label>
+                <button className="primary-button supplier-submit editor-wide" type="submit" disabled={isWorking || !products.some((product) => product.isActive)}><Plus size={15} /> Record purchase & update stock</button>
+              </form>
+              <p className="contact-form-note supplier-ledger-note">Recording a purchase adds the received quantities to inventory and tracks the supplier total, payments, and outstanding balance.</p>
+              {purchaseLoading ? <div className="contact-settings-loading"><AppLoader label="Loading supplier ledger" /></div> : (
+                <div className="admin-table-wrap"><table className="admin-table supplier-ledger-table"><thead><tr><th>Supplier / date</th><th>Purchased items</th><th>Total</th><th>Paid</th><th>Balance due</th><th>Payment history</th><th>Action</th></tr></thead><tbody>
+                  {supplierPurchases.map((purchase) => <tr key={purchase._id}>
+                    <td><strong>{purchase.supplierName}</strong><small className="table-subline">{purchase.invoiceNumber || 'No invoice'} · {formatDate(purchase.purchasedAt)}</small></td>
+                    <td>{purchase.items.map((item, index) => <span className="supplier-purchased-item" key={`${purchase._id}-${index}`}>{item.productName || item.product?.name || 'Product'} × {item.quantity} <small>{formatPrice(item.lineTotal)}</small></span>)}</td>
+                    <td>{formatPrice(purchase.total)}</td><td>{formatPrice(purchase.amountPaid)}</td><td><strong className={purchase.balanceDue > 0 ? 'supplier-balance-due' : 'supplier-paid'}>{formatPrice(purchase.balanceDue)}</strong></td>
+                    <td>{purchase.payments?.length ? purchase.payments.map((payment, index) => <small className="supplier-payment-line" key={`${purchase._id}-payment-${index}`}>{formatPrice(payment.amount)} · {payment.method} · {formatDate(payment.paidAt)}</small>) : <small className="table-subline">No payments yet</small>}</td>
+                    <td>{purchase.balanceDue > 0 && <button className="small-action" type="button" onClick={() => { setPaymentPurchase(purchase); setSupplierPayment({ amount: '', method: 'cash', reference: '' }) }}><CircleDollarSign size={13} /> Record payment</button>}</td>
+                  </tr>)}
+                  {supplierPurchases.length === 0 && <tr><td className="table-empty" colSpan="7">No supplier purchases recorded yet.</td></tr>}
+                </tbody></table></div>
+              )}
+            </section>
+          )}
+
+          {!loading && activeSection === 'coupons' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading"><div><span className="eyebrow">Store promotions</span><h2>Manage coupon codes</h2></div><span className="panel-count">{coupons.length} total</span></div>
+              <form className="coupon-admin-form" onSubmit={saveCoupon}>
+                <label>Coupon code<input required minLength="3" maxLength="24" pattern="[A-Za-z0-9][A-Za-z0-9_-]{2,23}" value={couponForm.code} onChange={(event) => setCouponForm({ ...couponForm, code: event.target.value.toUpperCase() })} placeholder="WELCOME10" /></label>
+                <label>Discount (%)<input type="number" min="1" max="100" step="1" required value={couponForm.discountPercent} onChange={(event) => setCouponForm({ ...couponForm, discountPercent: event.target.value })} /></label>
+                <label>Expiry (optional)<input type="datetime-local" value={couponForm.expiresAt} onChange={(event) => setCouponForm({ ...couponForm, expiresAt: event.target.value })} /></label>
+                <div className="coupon-products-field">
+                  <label htmlFor="coupon-product-search">Products (blank = all)</label>
+                  <div className="coupon-product-search">
+                    <Search size={15} aria-hidden="true" />
+                    <input
+                      id="coupon-product-search"
+                      type="search"
+                      value={couponProductSearch}
+                      onChange={(event) => setCouponProductSearch(event.target.value)}
+                      placeholder="Search products..."
+                      aria-label="Search products for coupon"
+                    />
+                  </div>
+                  {couponForm.productIds.length > 0 && (
+                    <div className="coupon-selected-products" aria-label="Selected products">
+                      {couponForm.productIds.map((productId) => {
+                        const selected = activeCouponProducts.find((product) => product._id === productId)
+                        return selected ? (
+                          <button type="button" key={productId} onClick={() => toggleCouponProduct(productId)} aria-label={`Remove ${selected.name}`}>
+                            {selected.name}<X size={12} />
+                          </button>
+                        ) : null
+                      })}
+                    </div>
+                  )}
+                  <div className="coupon-product-results" role="group" aria-label="Select products this coupon applies to">
+                    {filteredCouponProducts.map((product) => (
+                      <label className="coupon-product-option" key={product._id}>
+                        <input type="checkbox" checked={couponForm.productIds.includes(product._id)} onChange={() => toggleCouponProduct(product._id)} />
+                        <span>{product.name}</span>
+                      </label>
+                    ))}
+                    {filteredCouponProducts.length === 0 && <span className="coupon-product-empty">No matching products.</span>}
+                  </div>
+                </div>
+                <button className="primary-button" type="submit" disabled={couponSaving}><Plus size={15} /> Create coupon</button>
+              </form>
+              <p className="contact-form-note coupon-admin-note">Leave Products blank for a storewide coupon, or select one or more products. Product-only offers appear on matching product pages and only discount eligible items.</p>
+              {couponLoading ? <div className="contact-settings-loading"><AppLoader label="Loading coupons" /></div> : (
+                <>
+                  <p className="coupon-analytics-note">Usage counts include non-cancelled orders. Customers are counted once per coupon, and savings are shown separately by currency.</p>
+                  <div className="admin-table-wrap"><table className="admin-table coupon-performance-table"><thead><tr><th>Code</th><th>Discount</th><th>Uses</th><th>Customers</th><th>Total relief</th><th>Applies to</th><th>Expiry</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+                    {coupons.map((coupon) => {
+                      const savings = Object.entries(coupon.reliefByCurrency || {}).filter(([, amount]) => amount > 0)
+                      const displayedSavings = savings.length ? savings : [['PKR', 0]]
+                      return (
+                        <tr key={coupon._id}>
+                          <td><strong>{coupon.code}</strong></td>
+                          <td>{coupon.discountPercent}%</td>
+                          <td><span className="coupon-metric-value">{coupon.usageCount ?? 0}</span><small className="coupon-metric-label">orders</small></td>
+                          <td><span className="coupon-metric-value">{coupon.uniqueCustomerCount ?? 0}</span><small className="coupon-metric-label">unique users</small></td>
+                          <td><div className="coupon-relief-values">{displayedSavings.map(([currency, amount]) => <strong key={currency}>{formatPrice(amount, currency)}</strong>)}</div></td>
+                          <td>{coupon.productIds?.length
+                            ? coupon.productIds.map((productId) => products.find((product) => product._id === productId)?.name || 'Unavailable product').join(', ')
+                            : 'All products'}</td>
+                          <td>{coupon.expiresAt ? formatDate(coupon.expiresAt) : 'No expiry'}</td>
+                          <td><span className={coupon.isActive ? 'status-pill status-delivered' : 'status-pill status-cancelled'}>{coupon.isActive ? 'Active' : 'Inactive'}</span></td>
+                          <td><div className="table-actions"><button type="button" className="small-action" onClick={() => toggleCoupon(coupon)}>{coupon.isActive ? 'Deactivate' : 'Activate'}</button><button type="button" className="small-action danger" onClick={() => removeCoupon(coupon)}><Trash2 size={13} /> Delete</button></div></td>
+                        </tr>
+                      )
+                    })}
+                    {coupons.length === 0 && <tr><td className="table-empty" colSpan="9">No coupon codes yet. Create one above to show it in the storefront banner.</td></tr>}
+                  </tbody></table></div>
+                </>
+              )}
+            </section>
+          )}
+
+          {!loading && activeSection === 'orders' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading"><div><span className="eyebrow">Fulfilment</span><h2>Customer orders</h2></div><span className="panel-count">{orders.length} total</span></div>
+              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Delivery</th><th>Total</th><th>Payment</th><th>Placed</th><th>Status</th></tr></thead><tbody>
+                {orders.map((order) => <tr key={order._id}>
+                  <td><strong>{order.orderNumber}</strong></td>
+                  <td>{order.user?.name || 'Account removed'}<small className="table-subline">{order.user?.email}</small></td>
+                  <td>{order.items.map((item) => `${item.name}${item.color?.name ? ` · Color: ${item.color.name}` : ''}${item.size ? ` · Size: ${item.size}` : ''} × ${item.quantity}`).join(', ')}</td>
+                  <td><details className="order-delivery-details"><summary>{order.shippingAddress.city}, {order.shippingAddress.postalCode || 'Postal code not supplied'}</summary><div><span>{order.shippingAddress.fullName}</span><span>{order.shippingAddress.address}</span><span>{order.shippingAddress.phone}</span></div></details></td>
+                  <td>{formatPrice(order.total, order.currency || 'USD')}</td>
+                  <td><span className="table-subline">{order.paymentMethod === 'safepay' ? 'Safepay card' : (order.paymentMethod || 'cash_on_delivery').replace(/_/g, ' ')}</span><select className={`status-select payment-status-${order.paymentStatus || 'unpaid'}`} value={order.paymentStatus || 'unpaid'} onChange={(event) => changeOrderPaymentStatus(order, event.target.value)} aria-label={`Update payment status for ${order.orderNumber}`}>
+                    {['unpaid', 'pending', 'paid', 'failed'].map((status) => <option value={status} key={status}>{status}</option>)}
+                  </select>{order.paymentReference && <small className="table-subline">Ref: {order.paymentReference}</small>}
+                  {(order.paymentStatus === 'pending' || (order.paymentMethod === 'cash_on_delivery' && order.paymentStatus === 'unpaid')) && <button type="button" className="small-action payment-confirm-button" disabled={isWorking} onClick={() => changeOrderPaymentStatus(order, 'paid')}>Confirm payment</button>}</td>
+                  <td>{formatDate(order.createdAt)}</td>
+                  <td><select className={`status-select status-${order.status}`} value={order.status} disabled={!statusTransitions[order.status].length} onChange={(event) => changeOrderStatus(order, event.target.value)} aria-label={`Update status for ${order.orderNumber}`}>
+                    <option value={order.status}>{order.status}</option>{statusTransitions[order.status].map((status) => <option value={status} key={status}>{status}</option>)}
+                  </select>
+                    {order.status === 'delivered' && <div className="delivery-email-control">
+                      {order.deliveredEmailError
+                        ? <small className="delivery-email-error">{order.deliveredEmailError}</small>
+                        : order.deliveredEmailSentAt
+                          ? <small className="delivery-email-sent">Accepted by mail server · {formatDate(order.deliveredEmailSentAt)}</small>
+                          : <small className="delivery-email-error">Customer has not been notified yet.</small>}
+                    </div>}
+                  </td>
+                </tr>)}
+                {orders.length === 0 && <tr><td className="table-empty" colSpan="8">No orders have been placed yet.</td></tr>}
+              </tbody></table></div>
+            </section>
+          )}
+
+          {!loading && activeSection === 'reviews' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading"><div><span className="eyebrow">Customer feedback</span><h2>Product reviews</h2></div><span className="panel-count">{reviews.length} total</span></div>
+              {reviews.length === 0 ? (
+                <p className="table-empty">No customer reviews yet. Delivered customers can submit a review from a product page or order email.</p>
+              ) : (
+                <div className="admin-review-grid">
+                  {reviews.map((review) => (
+                    <article className="admin-review-card" key={review._id}>
+                      <div className="admin-review-product">
+                        {review.product?.imageUrl && <img src={resolveMediaUrl(review.product.imageUrl)} alt="" />}
+                        <div><strong>{review.product?.name || 'Unavailable product'}</strong><small>{review.product?.category}</small></div>
+                      </div>
+                      <div className="admin-review-rating" aria-label={`${review.rating} out of 5 stars`}>
+                        {Array.from({ length: 5 }, (_, index) => <Star key={index} size={14} fill={index < review.rating ? 'currentColor' : 'none'} />)}
+                        <strong>{review.rating}.0</strong>
+                      </div>
+                      <p>{review.comment}</p>
+                      <div className="admin-review-meta"><span><strong>{review.user?.name || 'Customer'}</strong><small>{review.user?.email}</small></span><small>{review.order?.orderNumber} · {formatDate(review.createdAt)}</small></div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {!loading && activeSection === 'complaints' && (
+            <section className="admin-panel full-panel complaint-admin-panel">
+              <div className="panel-heading">
+                <div><span className="eyebrow">Customer care / Inbox</span><h2>Customer complaints</h2></div>
+                <span className="panel-count">{complaints.length} received</span>
+              </div>
+              {complaintLoading ? (
+                <div className="complaint-loading"><AppLoader label="Loading customer messages" /></div>
+              ) : complaints.length === 0 ? (
+                <p className="table-empty">No complaints received yet. Customer messages will appear here.</p>
+              ) : (
+                <div className="complaint-admin-list">
+                  {complaints.map((complaint) => {
+                    const contactMethod = complaintContactMethods[complaint._id] || 'email'
+                    const whatsappUrl = getWhatsAppUrl(complaint.phoneNumber || '')
+                    const isComplaintOpen = Boolean(openComplaintIds[complaint._id])
+                    return (
+                    <article className="complaint-admin-card" key={complaint._id}>
+                      <div className="complaint-admin-card-heading">
+                        <div><p className="eyebrow">Complaint · {complaint._id.slice(-6).toUpperCase()}</p><h2>{complaint.name}</h2><p className="complaint-card-subject">{complaint.subject}</p></div>
+                        <div className="complaint-admin-card-controls">
+                          <span className={`complaint-status-pill complaint-status-${complaint.status}`}>{complaint.status.replace(/_/g, ' ')}</span>
+                          <button
+                            type="button"
+                            className="small-action complaint-open-toggle"
+                            aria-expanded={isComplaintOpen}
+                            aria-controls={`complaint-details-${complaint._id}`}
+                            onClick={() => setOpenComplaintIds((current) => ({ ...current, [complaint._id]: !current[complaint._id] }))}
+                          >
+                            {isComplaintOpen ? <X size={14} /> : <Eye size={14} />}
+                            {isComplaintOpen ? 'Close complaint' : 'Open complaint'}
+                          </button>
+                        </div>
+                      </div>
+                      {isComplaintOpen && <div className="complaint-admin-details" id={`complaint-details-${complaint._id}`}>
+                      <div className="complaint-admin-meta">
+                        <div><small>Customer</small><strong>{complaint.name}</strong><a href={`mailto:${complaint.email}`}>{complaint.email}</a></div>
+                        <div><small><Clock3 size={13} /> Received</small><strong>{formatComplaintDate(complaint.createdAt)}</strong></div>
+                        <div><small>Order reference</small><strong>{complaint.orderNumber || 'Not provided'}</strong></div>
+                        {complaint.phoneNumber && <div><small>Phone</small><strong>{complaint.phoneNumber}</strong></div>}
+                      </div>
+                      <div className="complaint-customer-message"><span>Customer message</span><p>{complaint.message}</p></div>
+                      <div className="complaint-contact-route">
+                        <label htmlFor={`complaint-contact-${complaint._id}`}>Contact customer via
+                          <select
+                            id={`complaint-contact-${complaint._id}`}
+                            value={contactMethod}
+                            onChange={(event) => setComplaintContactMethods((current) => ({ ...current, [complaint._id]: event.target.value }))}
+                          >
+                            <option value="email">Email · {complaint.email}</option>
+                            <option value="phone" disabled={!complaint.phoneNumber}>Phone call · {complaint.phoneNumber || 'not provided'}</option>
+                            <option value="whatsapp" disabled={!complaint.phoneNumber || !whatsappUrl}>WhatsApp · {complaint.phoneNumber || 'not provided'}</option>
+                          </select>
+                        </label>
+                        {contactMethod === 'phone' && complaint.phoneNumber && (
+                          <a className="small-action" href={`tel:${complaint.phoneNumber.replace(/[^\d+]/g, '')}`}><Phone size={14} /> Call customer</a>
+                        )}
+                        {contactMethod === 'whatsapp' && whatsappUrl && (
+                          <a className="small-action" href={whatsappUrl} target="_blank" rel="noreferrer"><MessageCircle size={14} /> Open WhatsApp</a>
+                        )}
+                        <small>Email sends your written reply. Phone and WhatsApp open the customer contact on this device.</small>
+                      </div>
+                      <div className="complaint-delivery-status" aria-label="Email delivery status">
+                        <span className={complaint.adminEmailSent ? 'sent' : 'failed'}><Mail size={13} /> Admin notification {complaint.adminEmailSent ? 'sent' : 'failed'}</span>
+                        <span className={complaint.acknowledgementEmailSent ? 'sent' : 'failed'}><Mail size={13} /> Customer confirmation {complaint.acknowledgementEmailSent ? 'sent' : 'failed'}</span>
+                      </div>
+                      {complaint.replies?.length > 0 && (
+                        <div className="complaint-reply-history">
+                          <span className="complaint-history-heading">Admin replies</span>
+                          {complaint.replies.map((reply) => (
+                            <div className="complaint-admin-reply" key={reply._id}>
+                              <div><strong>{reply.admin?.name || 'Administrator'}</strong><small>{formatComplaintDate(reply.sentAt)}</small></div>
+                              <p>{reply.message}</p>
+                              <small className={reply.emailSent ? 'sent' : 'failed'}>{reply.emailSent ? 'Email sent to customer' : 'Email delivery failed'}</small>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="complaint-admin-actions">
+                        {complaint.status === 'received' && (
+                          <button type="button" className="small-action" disabled={complaintWorkingId === complaint._id} onClick={() => changeComplaintStatus(complaint, 'in_progress')}>
+                            <Check size={14} /> Accept complaint
+                          </button>
+                        )}
+                        {complaint.status === 'in_progress' && (
+                          <button type="button" className="small-action" title="Changes the dashboard status only. Use Send solution & resolve to email the customer." disabled={complaintWorkingId === complaint._id} onClick={() => changeComplaintStatus(complaint, 'resolved')}>
+                            <Check size={14} /> Mark resolved
+                          </button>
+                        )}
+                        {complaint.status === 'resolved' && (
+                          <button type="button" className="small-action" disabled={complaintWorkingId === complaint._id} onClick={() => changeComplaintStatus(complaint, 'in_progress')}>
+                            <Clock3 size={14} /> Reopen complaint
+                          </button>
+                        )}
+                      </div>
+                      {contactMethod === 'email' && <form className="complaint-reply-form" onSubmit={(event) => replyToComplaint(event, complaint)}>
+                        <label htmlFor={`complaint-reply-${complaint._id}`}>Send a solution to {complaint.name}</label>
+                        <small className="complaint-reply-note">This email goes to {complaint.email}. It resolves the complaint only if delivery succeeds.</small>
+                        <textarea
+                          id={`complaint-reply-${complaint._id}`}
+                          value={complaintReplies[complaint._id] || ''}
+                          onChange={(event) => setComplaintReplies((current) => ({ ...current, [complaint._id]: event.target.value }))}
+                          minLength={3}
+                          maxLength={5000}
+                          rows={3}
+                          placeholder="Write a helpful response..."
+                          required
+                        />
+                        <button type="submit" className="small-action" disabled={complaintWorkingId === complaint._id}>
+                          <Send size={14} /> {complaintWorkingId === complaint._id ? 'Sending solution...' : 'Send solution & resolve'}
+                        </button>
+                      </form>}
+                      </div>}
+                    </article>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {!loading && activeSection === 'customers' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading"><div><span className="eyebrow">Customer accounts</span><h2>Login activity & account controls</h2></div><span className="panel-count">{users.length} accounts</span></div>
+              <div className="admin-table-wrap"><table className="admin-table customer-management-table"><thead><tr><th>Customer</th><th>Status</th><th>Joined</th><th>Last login</th><th>Login history</th><th>Actions</th></tr></thead><tbody>
+                {users.map((customer) => <tr key={customer._id}>
+                  <td><strong>{customer.name}</strong><small className="table-subline">{customer.email}</small><small className="table-subline">{customer.username ? `@${customer.username}` : 'No username'}{customer.phoneNumber ? ` · ${customer.phoneNumber}` : ''}</small></td>
+                  <td><span className={customer.isActive === false ? 'status-pill status-cancelled' : 'status-pill status-delivered'}>{customer.isActive === false ? 'Inactive' : 'Active'}</span></td>
+                  <td>{new Date(customer.createdAt).toLocaleDateString()}</td>
+                  <td>{formatDate(customer.lastLoginAt)}</td>
+                  <td><details className="login-history"><summary>{customer.loginHistory.length} sign-ins</summary><div>{customer.loginHistory.slice().reverse().slice(0, 8).map((entry, index) => <time key={`${customer._id}-${entry.loggedInAt}-${index}`}>{formatDate(entry.loggedInAt)}</time>)}</div></details></td>
+                  <td><div className="table-actions user-actions">
+                    <button type="button" className="small-action" onClick={() => showCustomerDetails(customer)}><Eye size={13} /> Details</button>
+                    <button type="button" className="small-action" onClick={() => openUserEditor(customer)}><Pencil size={13} /> Edit</button>
+                    <button type="button" className={customer.isActive === false ? 'small-action' : 'small-action danger'} onClick={() => toggleUserActive(customer)}>
+                      {customer.isActive === false ? <UserCheck size={13} /> : <UserX size={13} />}{customer.isActive === false ? 'Activate' : 'Deactivate'}
+                    </button>
+                    <button type="button" className="small-action danger" onClick={() => openUserDelete(customer)}><Trash2 size={13} /> Delete</button>
+                  </div></td>
+                </tr>)}
+                {users.length === 0 && <tr><td className="table-empty" colSpan="6">No customer accounts yet.</td></tr>}
+              </tbody></table></div>
+            </section>
+          )}
+
+          {!loading && activeSection === 'archived' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading"><div><span className="eyebrow">Archived accounts</span><h2>Customers removed from the active dashboard</h2></div><span className="panel-count">{archivedUsers.length} archived</span></div>
+              <div className="archive-explainer">Archived customers are inactive and cannot sign in. Their order history remains available to the store.</div>
+              <div className="admin-table-wrap"><table className="admin-table customer-management-table"><thead><tr><th>Customer</th><th>Archived</th><th>Last login</th><th>Actions</th></tr></thead><tbody>
+                {archivedUsers.map((customer) => <tr key={customer._id}>
+                  <td><strong>{customer.name}</strong><small className="table-subline">{customer.email}</small></td>
+                  <td>{formatDate(customer.archivedAt)}</td>
+                  <td>{formatDate(customer.lastLoginAt)}</td>
+                  <td><div className="table-actions user-actions">
+                    <button type="button" className="small-action" onClick={() => restoreUser(customer)}><ArrowUpRight size={13} /> Restore</button>
+                    <button type="button" className="small-action danger" onClick={() => openUserDelete(customer, true)}><Trash2 size={13} /> Delete from database</button>
+                  </div></td>
+                </tr>)}
+                {archivedUsers.length === 0 && <tr><td className="table-empty" colSpan="4">No archived customer accounts.</td></tr>}
+              </tbody></table></div>
+            </section>
+          )}
+
+          {!loading && activeSection === 'contact' && (
+            <section className="admin-panel full-panel contact-settings-panel">
+              <div className="panel-heading"><div><span className="eyebrow">Store information</span><h2>Manage contact and payment details</h2></div><button type="button" className="secondary-button email-test-button" disabled={emailTesting} onClick={testEmailDelivery}><Mail size={15} /> {emailTesting ? 'Testing email...' : 'Send test email'}</button></div>
+              {contactLoading ? <div className="contact-settings-loading"><AppLoader label="Loading saved contact details" /></div> : (
+                <form className="contact-settings-form" onSubmit={saveContactSettings}>
+                  <label><span><AtSign size={15} /> Contact email</span><input type="email" maxLength={254} value={contactForm.contactEmail} onChange={(event) => setContactForm({ ...contactForm, contactEmail: event.target.value })} placeholder="hello@yourstore.com" /><small>Order alerts are also sent here. Use a real inbox; example.com addresses cannot receive mail.</small></label>
+                  <label><span><Phone size={15} /> Phone number</span><input type="tel" maxLength={30} value={contactForm.phoneNumber} onChange={(event) => setContactForm({ ...contactForm, phoneNumber: event.target.value })} placeholder="+1 555 010 1234" /></label>
+                  <label><span><MessageCircle size={15} /> WhatsApp number</span><input type="tel" maxLength={30} value={contactForm.whatsappNumber} onChange={(event) => setContactForm({ ...contactForm, whatsappNumber: event.target.value })} placeholder="+92 300 1234567" /></label>
+                  <label><span><Contact size={15} /> TikTok profile URL</span><input type="url" maxLength={300} value={contactForm.tiktokUrl} onChange={(event) => setContactForm({ ...contactForm, tiktokUrl: event.target.value })} placeholder="https://www.tiktok.com/@yourstore" /></label>
+                  <label><span><Contact size={15} /> Instagram profile URL</span><input type="url" maxLength={300} value={contactForm.instagramUrl} onChange={(event) => setContactForm({ ...contactForm, instagramUrl: event.target.value })} placeholder="https://www.instagram.com/yourstore" /></label>
+                  <div className="settings-form-divider editor-wide"><strong>Manual payment accounts</strong><span>Only add accounts you are authorized to publish. These details will be visible to customers.</span></div>
+                  <label>Easypaisa account name<input maxLength={100} value={contactForm.easypaisaAccountName} onChange={(event) => setContactForm({ ...contactForm, easypaisaAccountName: event.target.value })} /></label>
+                  <label>Easypaisa account number<input maxLength={30} value={contactForm.easypaisaAccountNumber} onChange={(event) => setContactForm({ ...contactForm, easypaisaAccountNumber: event.target.value })} /></label>
+                  <label>JazzCash account name<input maxLength={100} value={contactForm.jazzcashAccountName} onChange={(event) => setContactForm({ ...contactForm, jazzcashAccountName: event.target.value })} /></label>
+                  <label>JazzCash account number<input maxLength={30} value={contactForm.jazzcashAccountNumber} onChange={(event) => setContactForm({ ...contactForm, jazzcashAccountNumber: event.target.value })} /></label>
+                  <label>Bank name<input maxLength={100} value={contactForm.bankName} onChange={(event) => setContactForm({ ...contactForm, bankName: event.target.value })} /></label>
+                  <label>Bank account name<input maxLength={100} value={contactForm.bankAccountName} onChange={(event) => setContactForm({ ...contactForm, bankAccountName: event.target.value })} /></label>
+                  <label>Bank account number<input maxLength={34} value={contactForm.bankAccountNumber} onChange={(event) => setContactForm({ ...contactForm, bankAccountNumber: event.target.value })} /></label>
+                  <label>Bank IBAN (optional)<input maxLength={34} value={contactForm.bankIban} onChange={(event) => setContactForm({ ...contactForm, bankIban: event.target.value })} /></label>
+                  {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+                  <p className="contact-form-note editor-wide">Wallet account name and number must both be provided. Bank details need the bank, account holder, and account number. Blank accounts stay unavailable at checkout.</p>
+                  <div className="editor-actions editor-wide"><button type="submit" className="primary-button" disabled={contactSaving}>Save contact and payment details</button></div>
+                </form>
+              )}
+            </section>
+          )}
+        </div>
+      </main>
+
+      {editor !== null && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !submitting) setEditor(null) }}>
+          <section className="product-editor" role="dialog" aria-modal="true" aria-labelledby="product-editor-title">
+            <div className="editor-heading"><div><p className="eyebrow">Catalog management</p><h2 id="product-editor-title">{editor?._id ? 'Edit product' : 'Add a product'}</h2></div><button type="button" className="icon-button" disabled={submitting} aria-label="Close form" onClick={() => setEditor(null)}><X size={20} /></button></div>
+            <form className="editor-form" onSubmit={saveProduct}>
+              <label>Product name<input required maxLength={140} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+              <label>Department<select required value={form.department} onChange={(event) => {
+                const nextDepartment = departmentCatalog.find(({ slug }) => slug === event.target.value)
+                setForm({ ...form, department: event.target.value, category: nextDepartment?.subcategories[0]?.name || '' })
+              }}>
+                {departmentCatalog.map((department) => <option value={department.slug} key={department.slug}>{department.name}</option>)}
+              </select></label>
+              <label>Subcategory<select required value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>
+                {(activeDepartment?.subcategories || []).map((subcategory) => <option value={subcategory.name} key={subcategory.slug}>{subcategory.name}</option>)}
+              </select></label>
+              <label>Brand<input value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} /></label>
+              <div className="editor-wide">
+                <ImageCropUploader
+                  value={form.imageUrl}
+                  onChange={(imageUrl) => setForm({ ...form, imageUrl })}
+                  uploadPath="/products/admin/image"
+                  label="Product image"
+                  required
+                />
+              </div>
+              <label>Price (PKR)<input type="number" min="1" step="1" required value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} /></label>
+              <label>Compare-at price<input type="number" min="0" step="0.01" value={form.compareAtPrice} onChange={(event) => setForm({ ...form, compareAtPrice: event.target.value })} /></label>
+              <label>Stock quantity<input type="number" min="0" step="1" required value={form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} /></label>
+              <fieldset className="editor-wide product-color-picker">
+                <legend>Product colors</legend>
+                <p>Select the colors offered for this product and mark each one as available or not available.</p>
+                <div className="product-color-options">
+                  {productColorOptions.map((option) => {
+                    const selectedColor = form.colors.find((color) => color.name === option.name)
+                    return (
+                      <div className={selectedColor ? 'product-color-option selected' : 'product-color-option'} key={option.name}>
+                        <label className="product-color-choice">
+                          <input type="checkbox" checked={Boolean(selectedColor)} onChange={() => toggleProductColor(option)} />
+                          <span className="admin-color-swatch" style={{ backgroundColor: option.hex }} />
+                          <span>{option.name}</span>
+                        </label>
+                        {selectedColor && (
+                          <label className="product-color-availability">
+                            Availability
+                            <select
+                              value={selectedColor.isAvailable ? 'available' : 'unavailable'}
+                              onChange={(event) => setProductColorAvailability(option.name, event.target.value === 'available')}
+                            >
+                              <option value="available">Available</option>
+                              <option value="unavailable">Not available</option>
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </fieldset>
+              <label className="editor-wide">Available sizes (optional)<textarea rows="3" maxLength={660} placeholder={'One size per line, for example:\nS\nM\nL\nXL'} value={form.sizes} onChange={(event) => setForm({ ...form, sizes: event.target.value })} /><small>Only sizes listed here can be selected and ordered for this product. Leave blank for products without sizes.</small></label>
+              <label className="editor-checkbox"><input type="checkbox" checked={form.isFeatured} onChange={(event) => setForm({ ...form, isFeatured: event.target.checked })} /> Add to Most Recommended</label>
+              <fieldset className="editor-wide product-sale-settings">
+                <legend>Sale &amp; promotion schedule</legend>
+                <label className="editor-checkbox sale-schedule-toggle"><input type="checkbox" checked={form.isHotSale} onChange={(event) => setForm({ ...form, isHotSale: event.target.checked })} /><span><strong>Enable this product's sale</strong><small>Sale price appears only during the selected date and time range.</small></span></label>
+                {form.isHotSale && (
+                  <div className="sale-schedule-content">
+                    <div className="sale-schedule-grid">
+                      <label>Discount (%)<input type="number" min="1" max="100" step="1" required value={form.saleDiscountPercent} onChange={(event) => setForm({ ...form, saleDiscountPercent: event.target.value })} /></label>
+                      <label>Sale starts<input type="datetime-local" required value={form.saleStartsAt} onChange={(event) => setForm({ ...form, saleStartsAt: event.target.value })} /></label>
+                      <label>Sale ends<input type="datetime-local" required min={form.saleStartsAt || undefined} value={form.saleEndsAt} onChange={(event) => setForm({ ...form, saleEndsAt: event.target.value })} /></label>
+                    </div>
+                    {Number.isFinite(salePrice) && salePrice > 0 && Number.isFinite(regularPrice) && regularPrice > 0 && Number.isFinite(discount) && discount > 0 && discount <= 100 && (
+                      <p className="sale-schedule-price-preview"><strong>{formatPrice(salePrice)}</strong><del>{formatPrice(regularPrice)}</del><span>Customer price during sale</span></p>
+                    )}
+                    <SaleScheduleStatus startsAt={form.saleStartsAt} endsAt={form.saleEndsAt} />
+                    <small className="sale-schedule-note">When the timer reaches zero, the product automatically returns to its regular price.</small>
+                  </div>
+                )}
+              </fieldset>
+              <label className="editor-wide">Product description<textarea rows="4" required maxLength={3000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
+              <label>Features<textarea rows="3" maxLength={2160} placeholder="One feature per line" value={form.features} onChange={(event) => setForm({ ...form, features: event.target.value })} /></label>
+              <label>Ways to use<textarea rows="3" maxLength={2160} placeholder="One suggested use per line" value={form.uses} onChange={(event) => setForm({ ...form, uses: event.target.value })} /></label>
+              <label>Material / finish<input maxLength={250} value={form.material} onChange={(event) => setForm({ ...form, material: event.target.value })} /></label>
+              <label>Dimensions<input maxLength={250} value={form.dimensions} onChange={(event) => setForm({ ...form, dimensions: event.target.value })} /></label>
+              <label className="editor-wide">Care instructions<textarea rows="2" maxLength={500} value={form.careInstructions} onChange={(event) => setForm({ ...form, careInstructions: event.target.value })} /></label>
+              {editor?._id && <label className="editor-checkbox editor-wide"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} /> Visible in storefront</label>}
+              {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+              <div className="editor-actions editor-wide"><button type="button" className="secondary-button" disabled={submitting} onClick={() => setEditor(null)}>Cancel</button><button type="submit" className="primary-button" disabled={submitting}>{editor?._id ? 'Save product' : 'Add product'}</button></div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {userEditor !== null && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !isWorking) setUserEditor(null) }}>
+          <section className="user-editor" role="dialog" aria-modal="true" aria-labelledby="user-editor-title">
+            <div className="editor-heading"><div><p className="eyebrow">Customer account</p><h2 id="user-editor-title">Update customer details</h2></div><button type="button" className="icon-button" disabled={isWorking} aria-label="Close form" onClick={() => setUserEditor(null)}><X size={20} /></button></div>
+            <form className="editor-form" onSubmit={saveUser}>
+              <label>Name<input required minLength={2} maxLength={100} autoComplete="name" value={userForm.name} onChange={(event) => setUserForm({ ...userForm, name: event.target.value })} /></label>
+              <label>Username (optional)<input minLength={3} maxLength={24} pattern="[A-Za-z0-9._]{3,24}" autoComplete="username" value={userForm.username} onChange={(event) => setUserForm({ ...userForm, username: event.target.value.toLowerCase() })} placeholder="3–24 letters, numbers, dots, or underscores" /></label>
+              <label>Email<input type="email" required maxLength={254} autoComplete="email" value={userForm.email} onChange={(event) => setUserForm({ ...userForm, email: event.target.value })} /></label>
+              <label>New password (optional)<input type="password" minLength={8} autoComplete="new-password" value={userForm.password} onChange={(event) => setUserForm({ ...userForm, password: event.target.value })} /><small>Leave blank to keep the current password. If entered, use 8+ characters with an uppercase letter and special character.</small></label>
+              {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+              <div className="editor-actions editor-wide"><button type="button" className="secondary-button" disabled={isWorking} onClick={() => setUserEditor(null)}>Cancel</button><button type="submit" className="primary-button" disabled={isWorking}>Save customer</button></div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {deletingUser !== null && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !isWorking) setDeletingUser(null) }}>
+          <section className="user-editor delete-user-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-user-title">
+            <div className="editor-heading"><div><p className="eyebrow">Confirm customer removal</p><h2 id="delete-user-title">{deleteMode === 'archive' ? 'Archive customer?' : 'Permanently delete customer?'}</h2></div><button type="button" className="icon-button" disabled={isWorking} aria-label="Close confirmation" onClick={() => setDeletingUser(null)}><X size={20} /></button></div>
+            <p className="delete-user-copy">Are you sure you want to {deleteMode === 'archive' ? 'archive' : 'permanently delete'} <strong>{deletingUser.name}</strong> ({deletingUser.email})?</p>
+            {!deletingUser.isArchived ? (
+              <div className="delete-choice">
+                <label className="delete-choice-option"><input type="radio" name="user-delete-mode" value="archive" checked={deleteMode === 'archive'} onChange={() => setDeleteMode('archive')} /><span><strong>Remove from active dashboard</strong><small>Archive the account, keep its database record and order history, and prevent sign-in.</small></span></label>
+                <label className="delete-choice-option"><input type="radio" name="user-delete-mode" value="permanent" checked={deleteMode === 'permanent'} onChange={() => setDeleteMode('permanent')} /><span><strong>Remove from dashboard and database</strong><small>Permanently delete the customer account from the database. Existing orders are retained.</small></span></label>
+              </div>
+            ) : <div className="delete-warning"><AlertTriangle size={17} /><span>This archived account will be permanently removed from the database. Existing orders remain in the order history.</span></div>}
+            <form className="editor-form delete-confirm-form" onSubmit={deleteUser}>
+              <label className="editor-wide">Type the customer email to confirm<input type="email" required autoComplete="off" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} placeholder={deletingUser.email} /></label>
+              {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+              <div className="editor-actions editor-wide"><button type="button" className="secondary-button" disabled={isWorking} onClick={() => setDeletingUser(null)}>Cancel</button><button type="submit" className="primary-button destructive-button" disabled={isWorking || deleteConfirmation.trim().toLowerCase() !== deletingUser.email.toLowerCase()}>{deleteMode === 'archive' ? 'Confirm archive' : 'Permanently delete'}</button></div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {customerDetails && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCustomerDetails(null) }}>
+          <section className="user-editor customer-details-dialog" role="dialog" aria-modal="true" aria-labelledby="customer-details-title">
+            <div className="editor-heading"><div><p className="eyebrow">Customer account history</p><h2 id="customer-details-title">{customerDetails.user.name}</h2></div><button type="button" className="icon-button" aria-label="Close customer details" onClick={() => setCustomerDetails(null)}><X size={20} /></button></div>
+            {customerDetails.loading ? <div className="contact-settings-loading"><AppLoader label="Loading customer profile" /></div> : (
+              <>
+                <div className="customer-details-profile">
+                  <span>{customerDetails.user.avatarUrl ? <img src={resolveMediaUrl(customerDetails.user.avatarUrl)} alt="" /> : customerDetails.user.name.slice(0, 1).toUpperCase()}</span>
+                  <p><strong>{customerDetails.user.name}</strong><small>Customer profile</small></p>
+                </div>
+                <div className="customer-bio-grid">
+                  <div><small>Username</small><strong>{customerDetails.user.username ? `@${customerDetails.user.username}` : 'Not set'}</strong></div>
+                  <div><small>Email</small><strong>{customerDetails.user.email}</strong></div>
+                  <div><small>Phone</small><strong>{customerDetails.user.phoneNumber || 'Not provided'}</strong></div>
+                  <div><small>Account status</small><strong>{customerDetails.user.isActive === false ? 'Inactive' : 'Active'}</strong></div>
+                  <div><small>Joined</small><strong>{formatDate(customerDetails.user.createdAt)}</strong></div>
+                  <div><small>Last sign-in</small><strong>{formatDate(customerDetails.user.lastLoginAt)}</strong></div>
+                  <div><small>Email verification</small><strong>{customerDetails.user.emailVerifiedAt ? formatDate(customerDetails.user.emailVerifiedAt) : 'Not verified'}</strong></div>
+                </div>
+                <section className="customer-history-section"><h3>Orders ({customerDetails.orders.length})</h3>
+                  {customerDetails.orders.length ? customerDetails.orders.map((order) => <div className="customer-history-row" key={order._id}><span><strong>{order.orderNumber}</strong><small>{formatDate(order.createdAt)}</small></span><span>{order.status} · {order.paymentStatus}</span><strong>{formatPrice(order.total, order.currency || 'PKR')}</strong></div>) : <p>No orders linked to this account.</p>}
+                </section>
+                <section className="customer-history-section"><h3>Recent activity</h3>
+                  {customerDetails.activity.length ? customerDetails.activity.map((entry) => <div className="customer-history-row" key={entry._id}><span><strong>{String(entry.type || 'account activity').replace(/_/g, ' ')}</strong><small>{entry.details}</small></span><time>{formatDate(entry.createdAt)}</time></div>) : <p>No recorded activity yet.</p>}
+                </section>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {paymentPurchase && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !isWorking) setPaymentPurchase(null) }}>
+          <section className="user-editor" role="dialog" aria-modal="true" aria-labelledby="supplier-payment-title">
+            <div className="editor-heading"><div><p className="eyebrow">Supplier payment</p><h2 id="supplier-payment-title">Pay {paymentPurchase.supplierName}</h2></div><button type="button" className="icon-button" disabled={isWorking} aria-label="Close payment form" onClick={() => setPaymentPurchase(null)}><X size={20} /></button></div>
+            <p className="delete-user-copy">Remaining balance: <strong>{formatPrice(paymentPurchase.balanceDue)}</strong></p>
+            <form className="editor-form" onSubmit={saveSupplierPayment}>
+              <label>Payment amount (PKR)<input type="number" min="0.01" max={paymentPurchase.balanceDue} step="0.01" required value={supplierPayment.amount} onChange={(event) => setSupplierPayment({ ...supplierPayment, amount: event.target.value })} /></label>
+              <label>Payment method<select value={supplierPayment.method} onChange={(event) => setSupplierPayment({ ...supplierPayment, method: event.target.value })}><option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="other">Other</option></select></label>
+              <label className="editor-wide">Reference (optional)<input maxLength={100} value={supplierPayment.reference} onChange={(event) => setSupplierPayment({ ...supplierPayment, reference: event.target.value })} /></label>
+              {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+              <div className="editor-actions editor-wide"><button type="button" className="secondary-button" disabled={isWorking} onClick={() => setPaymentPurchase(null)}>Cancel</button><button type="submit" className="primary-button" disabled={isWorking}>Record payment</button></div>
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default AdminDashboard

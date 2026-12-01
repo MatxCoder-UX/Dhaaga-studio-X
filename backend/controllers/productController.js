@@ -1,0 +1,300 @@
+import mongoose from 'mongoose';
+import Product from '../models/Product.js';
+import productDepartments from '../data/productDepartments.js';
+
+const slugify = (value) => value
+  .toLowerCase()
+  .trim()
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-|-$/g, '');
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const readList = (value) => {
+  const entries = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/\r?\n/) : [];
+  return entries
+    .filter((entry) => typeof entry === 'string')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+};
+
+export const readProductColors = (value, existingColors = []) => {
+  const colors = value === undefined ? existingColors : value;
+  if (!Array.isArray(colors) || colors.length > 20) {
+    return { error: 'Choose up to 20 valid product colors.' };
+  }
+
+  const names = new Set();
+  const normalizedColors = [];
+  for (const color of colors) {
+    const name = typeof color?.name === 'string' ? color.name.trim() : '';
+    const hex = typeof color?.hex === 'string' ? color.hex.trim().toUpperCase() : '';
+    if (!name || name.length > 40 || !/^#[0-9A-F]{6}$/.test(hex)) {
+      return { error: 'Each product color needs a name and a valid six-digit hex color.' };
+    }
+    if (color.isAvailable !== undefined && typeof color.isAvailable !== 'boolean') {
+      return { error: 'Product color availability must be selected.' };
+    }
+    const normalizedName = name.toLowerCase();
+    if (names.has(normalizedName)) {
+      return { error: 'Each product color can only be added once.' };
+    }
+    names.add(normalizedName);
+    normalizedColors.push({ name, hex, isAvailable: color.isAvailable !== false });
+  }
+
+  return { value: normalizedColors };
+};
+
+export const readProductSizes = (value, existingSizes = []) => {
+  const sizes = value === undefined
+    ? existingSizes
+    : Array.isArray(value)
+      ? value
+      : typeof value === 'string'
+        ? value.trim() ? value.split(/\r?\n/) : []
+        : null;
+  if (!Array.isArray(sizes) || sizes.length > 20) {
+    return { error: 'Choose up to 20 valid product sizes.' };
+  }
+
+  const names = new Set();
+  const normalizedSizes = [];
+  for (const size of sizes) {
+    const name = typeof size === 'string' ? size.trim() : '';
+    if (!name || name.length > 32) return { error: 'Each product size must be 1 to 32 characters.' };
+    const normalizedName = name.toLowerCase();
+    if (names.has(normalizedName)) return { error: 'Each product size can only be added once.' };
+    names.add(normalizedName);
+    normalizedSizes.push(name);
+  }
+
+  return { value: normalizedSizes };
+};
+
+const readProduct = (body = {}, existingProduct = null) => {
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const description = typeof body.description === 'string' ? body.description.trim() : '';
+  const departmentSlug = typeof body.department === 'string'
+    ? body.department.trim()
+    : existingProduct?.department || '';
+  const category = typeof body.category === 'string' ? body.category.trim() : '';
+  const imageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '';
+  const price = Number(body.price);
+  const compareAtPrice = body.compareAtPrice === '' || body.compareAtPrice == null
+    ? 0
+    : Number(body.compareAtPrice);
+  const stock = Number(body.stock);
+  const isHotSale = body.isHotSale === true;
+  const saleDiscountPercent = body.saleDiscountPercent === '' || body.saleDiscountPercent == null
+    ? 0
+    : Number(body.saleDiscountPercent);
+  const requestedSaleStartsAt = body.saleStartsAt ? new Date(body.saleStartsAt) : null;
+  const requestedSaleEndsAt = body.saleEndsAt ? new Date(body.saleEndsAt) : null;
+  const saleDurationHours = body.saleDurationHours === '' || body.saleDurationHours == null
+    ? null
+    : Number(body.saleDurationHours);
+  const department = productDepartments.find(({ slug }) => slug === departmentSlug);
+  const productColors = readProductColors(body.colors, existingProduct?.colors || []);
+  const productSizes = readProductSizes(body.sizes, existingProduct?.sizes || []);
+
+  if (productColors.error) return { error: productColors.error };
+  if (productSizes.error) return { error: productSizes.error };
+
+  if (!name || !description || !department || !category) {
+    return { error: 'Product name, description, department, and subcategory are required.' };
+  }
+  if (!department.subcategories.some((subcategory) => subcategory.name === category)) {
+    return { error: 'Choose a subcategory that belongs to the selected department.' };
+  }
+  if (!slugify(name)) return { error: 'Product name must contain letters or numbers.' };
+  if (!Number.isFinite(price) || price <= 0) return { error: 'Enter a valid product price.' };
+  if (!Number.isFinite(compareAtPrice) || compareAtPrice < 0 || compareAtPrice < price && compareAtPrice !== 0) {
+    return { error: 'Compare-at price must be greater than or equal to the product price.' };
+  }
+  let saleStartsAt = null;
+  let saleEndsAt = null;
+  if (isHotSale) {
+    if (!Number.isInteger(saleDiscountPercent) || saleDiscountPercent < 1 || saleDiscountPercent > 100) {
+      return { error: 'Hot Sale discount must be a whole percentage from 1 to 100.' };
+    }
+    if (body.saleStartsAt || body.saleEndsAt) {
+      if (!requestedSaleStartsAt || !Number.isFinite(requestedSaleStartsAt.getTime())
+        || !requestedSaleEndsAt || !Number.isFinite(requestedSaleEndsAt.getTime())
+        || requestedSaleEndsAt <= requestedSaleStartsAt) {
+        return { error: 'Choose a valid sale start and end time; the end must be after the start.' };
+      }
+      saleStartsAt = requestedSaleStartsAt;
+      saleEndsAt = requestedSaleEndsAt;
+    } else if (saleDurationHours !== null) {
+      if (!Number.isInteger(saleDurationHours) || saleDurationHours < 1 || saleDurationHours > 720) {
+        return { error: 'Hot Sale duration must be from 1 to 720 whole hours.' };
+      }
+      saleStartsAt = new Date();
+      saleEndsAt = new Date(Date.now() + saleDurationHours * 60 * 60 * 1000);
+    } else if (
+      existingProduct?.isHotSale
+      && existingProduct.saleEndsAt
+      && existingProduct.saleEndsAt.getTime() > Date.now()
+    ) {
+      saleStartsAt = existingProduct.saleStartsAt || null;
+      saleEndsAt = existingProduct.saleEndsAt;
+    } else {
+      return { error: 'Choose the sale start and end times.' };
+    }
+  }
+  if (!Number.isInteger(stock) || stock < 0) return { error: 'Stock must be a whole number of zero or more.' };
+  if (!/^https?:\/\/\S+$/i.test(imageUrl) && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(imageUrl)) {
+    return { error: 'Enter a valid image URL or upload an image.' };
+  }
+
+  return {
+    value: {
+      name,
+      slug: slugify(name),
+      description,
+      features: readList(body.features),
+      uses: readList(body.uses),
+      material: typeof body.material === 'string' ? body.material.trim() : '',
+      dimensions: typeof body.dimensions === 'string' ? body.dimensions.trim() : '',
+      careInstructions: typeof body.careInstructions === 'string' ? body.careInstructions.trim() : '',
+      colors: productColors.value,
+      sizes: productSizes.value,
+      department: department.slug,
+      category,
+      brand: typeof body.brand === 'string' && body.brand.trim() ? body.brand.trim() : 'Dhaaga',
+      imageUrl,
+      price: Math.round(price * 100) / 100,
+      compareAtPrice: Math.round(compareAtPrice * 100) / 100,
+      isHotSale,
+      saleDiscountPercent: isHotSale ? saleDiscountPercent : 0,
+      saleStartsAt,
+      saleEndsAt,
+      stock,
+      isActive: body.isActive !== false,
+      isFeatured: body.isFeatured === true,
+    },
+  };
+};
+
+export const uploadProductImage = (req, res) => {
+  if (!req.file) return res.status(400).json({ message: 'Choose an image to upload.' });
+  return res.status(201).json({
+    message: 'Product image uploaded.',
+    imageUrl: `/uploads/${req.file.filename}`,
+  });
+};
+
+export const getProductCategories = (_req, res) => (
+  res.status(200).json(productDepartments)
+);
+
+export const getProducts = async (req, res, next) => {
+  try {
+    const filter = { isActive: true };
+    const department = typeof req.query.department === 'string' ? req.query.department.trim() : '';
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const minPrice = Number(req.query.minPrice);
+    const maxPrice = Number(req.query.maxPrice);
+
+    if (department) filter.department = department;
+    if (category && category !== 'All') filter.category = category;
+    if (search) {
+      const safeSearch = new RegExp(escapeRegex(search), 'i');
+      filter.$or = [{ name: safeSearch }, { description: safeSearch }, { category: safeSearch }, { department: safeSearch }];
+    }
+    if (Number.isFinite(minPrice) || Number.isFinite(maxPrice)) {
+      filter.price = {};
+      if (Number.isFinite(minPrice)) filter.price.$gte = minPrice;
+      if (Number.isFinite(maxPrice)) filter.price.$lte = maxPrice;
+    }
+
+    const sortMap = {
+      featured: { isFeatured: -1, createdAt: -1 },
+      'price-low': { price: 1 },
+      'price-high': { price: -1 },
+      newest: { createdAt: -1 },
+    };
+    const sort = sortMap[req.query.sort] || sortMap.featured;
+    const products = await Product.find(filter).sort(sort).lean();
+    return res.status(200).json(products);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getProductBySlug = async (req, res, next) => {
+  try {
+    let product = await Product.findOne({ slug: req.params.slug, isActive: true }).lean();
+    if (!product && mongoose.isValidObjectId(req.params.slug)) {
+      product = await Product.findOne({ _id: req.params.slug, isActive: true }).lean();
+    }
+    if (!product) return res.status(404).json({ message: 'Product not found.' });
+    return res.status(200).json(product);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getAdminProducts = async (_req, res, next) => {
+  try {
+    const products = await Product.find({ department: { $exists: true } })
+      .sort({ updatedAt: -1 })
+      .lean();
+    return res.status(200).json(products);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const createProduct = async (req, res, next) => {
+  try {
+    const result = readProduct(req.body);
+    if (result.error) return res.status(400).json({ message: result.error });
+
+    const product = await Product.create(result.value);
+    return res.status(201).json({ message: 'Product added successfully.', product });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'A product with this name already exists.' });
+    return next(error);
+  }
+};
+
+export const updateProduct = async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid product ID.' });
+    }
+    const product = await Product.findById(req.params.id);
+    if (!product) return res.status(404).json({ message: 'Product not found.' });
+
+    const result = readProduct(req.body, product);
+    if (result.error) return res.status(400).json({ message: result.error });
+
+    Object.assign(product, result.value);
+    await product.save();
+    return res.status(200).json({ message: 'Product updated successfully.', product });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'A product with this name already exists.' });
+    return next(error);
+  }
+};
+
+export const deleteProduct = async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid product ID.' });
+    }
+    const product = await Product.findByIdAndUpdate(
+      req.params.id,
+      { isActive: false },
+      { new: true, runValidators: true },
+    );
+    if (!product) return res.status(404).json({ message: 'Product not found.' });
+    return res.status(200).json({ message: 'Product removed from the storefront.' });
+  } catch (error) {
+    return next(error);
+  }
+};

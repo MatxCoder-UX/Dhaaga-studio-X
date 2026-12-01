@@ -1,0 +1,26 @@
+import { Router } from 'express';
+import {
+  createProduct,
+  deleteProduct,
+  getAdminProducts,
+  getProductCategories,
+  getProductBySlug,
+  getProducts,
+  updateProduct,
+  uploadProductImage,
+} from '../controllers/productController.js';
+import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { uploadImage } from '../middleware/imageUpload.js';
+
+const router = Router();
+
+router.get('/categories', getProductCategories);
+router.get('/', getProducts);
+router.get('/admin', requireAuth, requireAdmin, getAdminProducts);
+router.post('/admin/image', requireAuth, requireAdmin, uploadImage.single('image'), uploadProductImage);
+router.post('/admin', requireAuth, requireAdmin, createProduct);
+router.patch('/admin/:id', requireAuth, requireAdmin, updateProduct);
+router.delete('/admin/:id', requireAuth, requireAdmin, deleteProduct);
+router.get('/:slug', getProductBySlug);
+
+export default router;

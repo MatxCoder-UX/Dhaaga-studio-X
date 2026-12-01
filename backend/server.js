@@ -1,0 +1,195 @@
+import bcrypt from 'bcryptjs';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import express from 'express';
+import mongoose from 'mongoose';
+import { fileURLToPath } from 'node:url';
+import adminRoutes from './routes/adminRoutes.js';
+import authRoutes from './routes/authRoutes.js';
+import couponRoutes from './routes/couponRoutes.js';
+import complaintRoutes from './routes/complaintRoutes.js';
+import orderRoutes from './routes/orderRoutes.js';
+import paymentRoutes from './routes/paymentRoutes.js';
+import productRoutes from './routes/productRoutes.js';
+import settingsRoutes from './routes/settingsRoutes.js';
+import reviewRoutes from './routes/reviewRoutes.js';
+import Product from './models/Product.js';
+import User from './models/User.js';
+import legacyProductCategories from './data/legacyProductCategories.js';
+import seedProducts from './data/seedProducts.js';
+import catalogProducts from './data/catalogProducts.js';
+import departmentStarterProducts from './data/departmentStarterProducts.js';
+import connectDatabase from './config/database.js';
+import { handleSafepayWebhook, releaseExpiredSafepayOrders } from './controllers/orderController.js';
+import { uploadDirectory } from './middleware/imageUpload.js';
+
+dotenv.config({ path: fileURLToPath(new URL('./.env', import.meta.url)) });
+
+const allSeedProducts = [...seedProducts, ...catalogProducts, ...departmentStarterProducts];
+
+const app = express();
+const port = Number(process.env.PORT) || 5000;
+const allowedOrigin = process.env.CLIENT_URL || 'http://localhost:5173';
+const allowedOrigins = new Set([allowedOrigin]);
+if (process.env.NODE_ENV !== 'production') {
+  allowedOrigins.add('http://localhost:5173');
+  allowedOrigins.add('http://127.0.0.1:5173');
+}
+
+app.use(cors({
+  origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
+}));
+app.post('/api/payments/safepay/webhook', express.raw({ type: 'application/json' }), handleSafepayWebhook);
+app.use('/uploads', express.static(uploadDirectory, { maxAge: '1d', immutable: true }));
+app.use(express.json({ limit: '1mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    message: 'Ecommerce API is running.',
+    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+  });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/coupons', couponRoutes);
+app.use('/api/complaints', complaintRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/reviews', reviewRoutes);
+
+app.use((req, res) => {
+  res.status(404).json({ message: `Route ${req.method} ${req.originalUrl} not found.` });
+});
+
+app.use((error, _req, res, _next) => {
+  console.error('API request failed:', error);
+  if (error.name === 'MulterError' || error.code === 'INVALID_IMAGE_TYPE') {
+    return res.status(400).json({ message: error.code === 'LIMIT_FILE_SIZE' ? 'Image must be 8 MB or smaller.' : error.message });
+  }
+  if (error.name === 'ValidationError' || error.name === 'CastError') {
+    return res.status(400).json({ message: 'The submitted data is invalid.' });
+  }
+  return res.status(500).json({ message: 'The server could not complete the request.' });
+});
+
+const initializeStore = async () => {
+  const catalogResult = await Product.bulkWrite(allSeedProducts.map((product) => ({
+    updateOne: {
+      filter: { slug: product.slug },
+      update: { $setOnInsert: product },
+      upsert: true,
+    },
+  })));
+  if (catalogResult.upsertedCount) {
+    console.log(`Added ${catalogResult.upsertedCount} new catalog products.`);
+  }
+
+  const departmentMigration = await Product.updateMany(
+    { department: { $exists: false }, category: { $nin: legacyProductCategories } },
+    { $set: { department: 'menswear' } },
+  );
+  if (departmentMigration.modifiedCount) {
+    console.log(`Assigned the men's department to ${departmentMigration.modifiedCount} existing catalog products.`);
+  }
+
+  const archivedLegacyProducts = await Product.updateMany(
+    { department: { $exists: false }, category: { $in: legacyProductCategories }, isActive: true },
+    { $set: { isActive: false, isHotSale: false, saleDiscountPercent: 0, saleEndsAt: null } },
+  );
+  if (archivedLegacyProducts.modifiedCount) {
+    console.log(`Removed ${archivedLegacyProducts.modifiedCount} legacy home and furniture products from the storefront.`);
+  }
+
+  const imageMigration = await Product.bulkWrite(allSeedProducts.map((product) => ({
+    updateOne: {
+      filter: {
+        slug: product.slug,
+        $or: [
+          { catalogImageVersion: { $exists: false } },
+          { catalogImageVersion: { $lt: product.catalogImageVersion } },
+        ],
+      },
+      update: {
+        $set: {
+          imageUrl: product.imageUrl,
+          catalogImageVersion: product.catalogImageVersion,
+        },
+      },
+    },
+  })));
+  if (imageMigration.modifiedCount) {
+    console.log(`Updated images for ${imageMigration.modifiedCount} existing seeded products.`);
+  }
+
+  await Product.bulkWrite(allSeedProducts.map((product) => ({
+    updateOne: {
+      filter: { slug: product.slug, features: { $exists: false } },
+      update: {
+        $set: {
+          features: product.features || [],
+          uses: product.uses || [],
+          material: product.material || '',
+          dimensions: product.dimensions || '',
+          careInstructions: product.careInstructions || '',
+        },
+      },
+    },
+  })));
+
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email && !password) {
+    console.warn('Admin account not seeded. Set ADMIN_EMAIL and ADMIN_PASSWORD in backend/.env.');
+    return;
+  }
+  if (!email || typeof password !== 'string' || password.length < 12) {
+    throw new Error('Set both ADMIN_EMAIL and an ADMIN_PASSWORD of at least 12 characters.');
+  }
+
+  const existingAdmin = await User.findOne({ email });
+  if (existingAdmin) {
+    if (existingAdmin.role !== 'admin') {
+      throw new Error('ADMIN_EMAIL already belongs to a non-admin account. Assign its role to admin in MongoDB or choose another email.');
+    }
+    console.log('Configured administrator account already exists.');
+    return;
+  }
+
+  await User.create({
+    name: 'Store Administrator',
+    email,
+    password: await bcrypt.hash(password, 12),
+    role: 'admin',
+  });
+  console.log(`Created administrator account for ${email}.`);
+};
+
+const startServer = async () => {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    throw new Error('Set JWT_SECRET to a random secret of at least 32 characters in backend/.env.');
+  }
+
+  await connectDatabase();
+  await initializeStore();
+  await releaseExpiredSafepayOrders();
+  const paymentExpiryInterval = setInterval(() => {
+    releaseExpiredSafepayOrders().catch((error) => {
+      console.error('Unable to release expired Safepay orders:', error);
+    });
+  }, 60 * 1000);
+  paymentExpiryInterval.unref();
+  app.listen(port, () => {
+    console.log(`Ecommerce API is running at http://localhost:${port}`);
+  });
+};
+
+startServer().catch((error) => {
+  console.error('Unable to start Ecommerce API:', error);
+  process.exitCode = 1;
+});
+
+export default app;

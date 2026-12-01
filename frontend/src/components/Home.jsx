@@ -1,0 +1,343 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Leaf, PackageCheck, ShoppingBag, Sparkles } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import useAuth from '../context/useAuth'
+import { apiRequest } from '../lib/api'
+import CustomerCareSection from './CustomerCareSection'
+import ProductGrid from './ProductGrid'
+import StoreLayout from './StoreLayout'
+
+const heroSlides = [
+  {
+    image: 'photo-1529139574466-a303027c1d8b',
+    eyebrow: 'The Dhaaga edit · Made in Pakistan',
+    heading: <>The art of<br /><em>effortless</em><br />fashion.</>,
+    description: 'Easy-to-wear fashion and everyday finds, thoughtfully selected to make getting dressed feel effortless.',
+    caption: 'A little more you, every day.',
+    link: '#shop',
+    linkLabel: 'Explore the collection',
+  },
+  {
+    image: 'photo-1596755094514-f87e34085b2c',
+    eyebrow: 'Easy, refined layers',
+    heading: <>Everyday looks,<br /><em>made</em> easy.</>,
+    description: 'Discover easy-to-style pieces made for the little moments and the big plans in between.',
+    caption: 'Considered layers, effortless style.',
+    link: '#shop',
+    linkLabel: 'Find your fit',
+  },
+  {
+    image: 'photo-1556821840-3a63f95609a7',
+    eyebrow: 'Soft everyday comfort',
+    heading: <>Comfort that<br /><em>moves</em> with you.</>,
+    description: 'Relaxed essentials, wearable colours and feel-good fabrics for wherever today takes you.',
+    caption: 'Make room for comfort.',
+    link: '#shop',
+    linkLabel: 'Shop everyday essentials',
+  },
+  {
+    image: 'photo-1523398002811-999ca8dec234',
+    eyebrow: 'Limited-time offers',
+    heading: <>Good finds.<br /><em>Better</em><br />prices.</>,
+    description: 'Shop selected styles at special prices while these limited-time offers are here.',
+    caption: 'A little more style for less.',
+    link: '/hot-sale',
+    linkLabel: 'Explore Hot Sale',
+  },
+]
+
+const Home = () => {
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const [activeSlide, setActiveSlide] = useState(0)
+  const [departments, setDepartments] = useState([])
+  const [departmentError, setDepartmentError] = useState('')
+  const [activeDepartment, setActiveDepartment] = useState(0)
+  const departmentTouchStart = useRef(null)
+  const departmentStageRef = useRef(null)
+  const departmentWheelLocked = useRef(false)
+  const departmentWheelReset = useRef(null)
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
+    const timerId = window.setInterval(() => {
+      setActiveSlide((current) => (current + 1) % heroSlides.length)
+    }, 5000)
+    return () => window.clearInterval(timerId)
+  }, [])
+
+  useEffect(() => {
+    const stage = departmentStageRef.current
+    const departmentCount = departments.length
+    if (!stage || departmentCount < 2) return undefined
+
+    const handleWheel = (event) => {
+      const horizontalScroll = Math.abs(event.deltaX) > Math.abs(event.deltaY)
+      const scrollDistance = horizontalScroll ? event.deltaX : event.deltaY
+      if (Math.abs(scrollDistance) < 12) return
+
+      event.preventDefault()
+      if (departmentWheelLocked.current) return
+
+      departmentWheelLocked.current = true
+      const direction = scrollDistance > 0 ? 1 : -1
+      setActiveDepartment((current) => (current + direction + departmentCount) % departmentCount)
+      departmentWheelReset.current = window.setTimeout(() => {
+        departmentWheelLocked.current = false
+      }, 680)
+    }
+
+    stage.addEventListener('wheel', handleWheel, { passive: false })
+    return () => {
+      stage.removeEventListener('wheel', handleWheel)
+      if (departmentWheelReset.current) {
+        window.clearTimeout(departmentWheelReset.current)
+        departmentWheelReset.current = null
+      }
+      departmentWheelLocked.current = false
+    }
+  }, [departments.length])
+
+  useEffect(() => {
+    let active = true
+    apiRequest('/products/categories')
+      .then((items) => {
+        if (active) setDepartments(items)
+      })
+      .catch((requestError) => {
+        if (active) setDepartmentError(requestError.message)
+      })
+    return () => { active = false }
+  }, [])
+
+  const showSlide = (slideIndex) => {
+    setActiveSlide((slideIndex + heroSlides.length) % heroSlides.length)
+  }
+
+  const handleBuyNow = (product) => {
+    const checkoutPath = `/checkout?product=${encodeURIComponent(product.slug)}`
+    navigate(user ? checkoutPath : `/login?redirect=${encodeURIComponent(checkoutPath)}`)
+  }
+
+  const moveDepartment = (direction) => {
+    setActiveDepartment((current) => (
+      (current + direction + departments.length) % departments.length
+    ))
+  }
+
+  const finishDepartmentSwipe = (event) => {
+    if (departmentTouchStart.current === null) return
+    const swipeDistance = event.changedTouches[0].clientX - departmentTouchStart.current
+    if (Math.abs(swipeDistance) > 45) moveDepartment(swipeDistance < 0 ? 1 : -1)
+    departmentTouchStart.current = null
+  }
+
+  return (
+    <StoreLayout>
+      <main>
+        <section
+          className="hero hero-editorial"
+          aria-roledescription="carousel"
+          aria-label="Dhaaga Studio featured collections"
+        >
+          {heroSlides.map((slide, index) => (
+            <img
+              key={slide.image}
+              className={index === activeSlide ? 'hero-background active' : 'hero-background'}
+              src={`https://images.unsplash.com/${slide.image}?auto=format&fit=crop&w=2400&q=90`}
+              alt=""
+              aria-hidden="true"
+            />
+          ))}
+          <div className="hero-shade" />
+          <div className="hero-copy" key={activeSlide}>
+            <p className="eyebrow"><Sparkles size={14} /> {heroSlides[activeSlide].eyebrow}</p>
+            <h1>{heroSlides[activeSlide].heading}</h1>
+            <p className="hero-description">{heroSlides[activeSlide].description}</p>
+            {heroSlides[activeSlide].link.startsWith('/')
+              ? <Link className="primary-button" to={heroSlides[activeSlide].link}>{heroSlides[activeSlide].linkLabel} <ArrowRight size={17} /></Link>
+              : <a className="primary-button" href={heroSlides[activeSlide].link}>{heroSlides[activeSlide].linkLabel} <ArrowRight size={17} /></a>}
+            <div className="hero-note"><span className="note-line" /> Made for your everyday. Made in Pakistan.</div>
+          </div>
+          <div className="hero-highlights" aria-label="Store highlights">
+            <div><strong>{String(departments.length || 10).padStart(2, '0')}</strong><span>Curated departments</span></div>
+            <div><strong>COD</strong><span>Cash on delivery</span></div>
+          </div>
+          <div className="hero-caption"><span>THE DHAAGA EDIT</span><strong>{heroSlides[activeSlide].caption}</strong><ArrowUpRight size={18} /></div>
+          <div className="hero-carousel-controls" aria-label="Choose a featured poster">
+            <button type="button" aria-label="Previous poster" onClick={() => showSlide(activeSlide - 1)}><ArrowLeft size={15} /></button>
+            {heroSlides.map((slide, index) => (
+              <button
+                type="button"
+                key={slide.image}
+                className={index === activeSlide ? 'active' : ''}
+                aria-label={`Show poster ${index + 1}`}
+                aria-current={index === activeSlide ? 'true' : undefined}
+                onClick={() => showSlide(index)}
+              />
+            ))}
+            <button type="button" aria-label="Next poster" onClick={() => showSlide(activeSlide + 1)}><ArrowRight size={15} /></button>
+          </div>
+          <a className="scroll-cue" href="#shop" aria-label="Scroll to collection"><ArrowDown size={16} /> Discover the collection</a>
+          {departments.length > 0 && (
+            <div className="hero-featured">
+              <div className="hero-featured-heading">
+                <span>Featured collections</span>
+                <a href="#departments">Browse all departments <ArrowUpRight size={13} /></a>
+              </div>
+              <div className="hero-featured-grid">
+                {departments.slice(0, 5).map((department) => (
+                  <Link
+                    className="hero-featured-card"
+                    to={`/departments/${department.slug}`}
+                    key={department.slug}
+                  >
+                    <img
+                      src={`https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=520&h=300&q=80`}
+                      alt=""
+                      loading="lazy"
+                    />
+                    <span>{department.name}</span>
+                    <ArrowUpRight size={14} aria-hidden="true" />
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="promise-strip" aria-label="Our promises">
+          <div><Leaf size={19} /><span>Thoughtfully selected finds</span></div>
+          <div><PackageCheck size={19} /><span>Cash on delivery</span></div>
+          <div><Sparkles size={19} /><span>Made for everyday living</span></div>
+        </section>
+
+        <div className="editorial-marquee" aria-label="Everyday style, made in Pakistan">
+          <div className="editorial-marquee-track" aria-hidden="true">
+            {[0, 1].map((repeat) => (
+              <div className="editorial-marquee-set" key={repeat}>
+                <span>Everyday essentials</span><i />
+                <span>Made in Pakistan</span><i />
+                <span>Style that feels like you</span><i />
+                <span>Ready for every day</span><i />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <section
+          className="department-showcase"
+          id="departments"
+          aria-label="Shop by department"
+          onTouchStart={(event) => { departmentTouchStart.current = event.touches[0].clientX }}
+          onTouchEnd={finishDepartmentSwipe}
+        >
+          <div className="department-showcase-heading">
+            <div className="department-heading-ribbon-copy">
+              <p className="eyebrow">Browse department categories</p>
+              <h2>Choose your category.</h2>
+              <small>Browse fashion, home, and everyday essentials by category.</small>
+            </div>
+            <span className="department-heading-ribbon-icon" aria-hidden="true"><ShoppingBag size={21} /></span>
+          </div>
+          {departmentError && <p className="notice-box" role="status">{departmentError}</p>}
+          <div className="department-showcase-carousel" role="region" aria-roledescription="carousel" aria-label="Browse store departments">
+            <div className="department-showcase-stage" ref={departmentStageRef}>
+              {departments.map((department, index) => {
+                const rawOffset = (index - activeDepartment + departments.length) % departments.length
+                const offset = rawOffset > departments.length / 2 ? rawOffset - departments.length : rawOffset
+                const position = offset === 0 ? 'center' : Math.abs(offset) === 1 ? (offset < 0 ? 'left' : 'right') : 'hidden'
+                return (
+                  <Link
+                    className={`department-showcase-card department-showcase-card-${department.slug} is-${position}`}
+                    to={`/departments/${department.slug}`}
+                    key={department.slug}
+                    style={{ '--department-card-delay': `${index * 75}ms` }}
+                    aria-current={position === 'center' ? 'true' : undefined}
+                    tabIndex={position === 'hidden' ? -1 : undefined}
+                    onMouseEnter={() => { if (position !== 'center') setActiveDepartment(index) }}
+                    onFocus={() => { if (position !== 'center') setActiveDepartment(index) }}
+                  >
+                    <span className="department-showcase-index" aria-label={`Department ${index + 1} of ${departments.length}`}>
+                      <span className="department-showcase-index-current">{String(index + 1).padStart(2, '0')}</span>
+                      <span className="department-showcase-index-total">/ {String(departments.length).padStart(2, '0')}</span>
+                      <span className="department-showcase-index-track"><span style={{ width: `${((index + 1) / departments.length) * 100}%` }} /></span>
+                    </span>
+                    <span className="department-showcase-art">
+                      <img
+                        src={`https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=520&h=520&q=82`}
+                        alt=""
+                        loading="lazy"
+                      />
+                    </span>
+                    <span className="department-showcase-caption">
+                      <strong>{department.name}</strong>
+                      <small>{department.subcategories.length} curated collections</small>
+                    </span>
+                    <span className="department-showcase-arrow"><ArrowUpRight size={18} /></span>
+                  </Link>
+                )
+              })}
+            </div>
+            {departments.length > 1 && (
+              <div className="department-carousel-navigation">
+                <button className="department-carousel-control" type="button" aria-label="Previous department" onClick={() => moveDepartment(-1)}>
+                  <ChevronLeft size={18} />
+                </button>
+                <div className="department-carousel-pagination" aria-label="Choose a department">
+                  {departments.map((department, index) => (
+                    <button
+                      type="button"
+                      key={department.slug}
+                      className={index === activeDepartment ? 'active' : ''}
+                      aria-label={`Show ${department.name}`}
+                      aria-current={index === activeDepartment ? 'true' : undefined}
+                      onClick={() => setActiveDepartment(index)}
+                    />
+                  ))}
+                </div>
+                <button className="department-carousel-control" type="button" aria-label="Next department" onClick={() => moveDepartment(1)}>
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <ProductGrid
+          onBuyNow={handleBuyNow}
+          eyebrow="Limited-time offers"
+          heading="Hot Sale"
+          description="Limited-time offers on selected pieces. When the timer ends, regular prices return."
+          showCategoryFilters={false}
+          onlyHotSale
+          maxProducts={6}
+          hideWhenEmpty
+          viewAllPath="/hot-sale"
+          promoType="sale"
+          tickerType="sale"
+          sectionId="hot-sale"
+        />
+        <ProductGrid
+          onBuyNow={handleBuyNow}
+          eyebrow="Hand-picked favourites"
+          heading="Most Recommended"
+          description="A curated selection of clothing and accessories loved by our store team."
+          showCategoryFilters={false}
+          onlyFeatured
+          maxProducts={6}
+          hideWhenEmpty
+          viewAllPath="/most-recommended"
+          promoType="recommended"
+          tickerType="recommended"
+          sectionId="most-recommended"
+        />
+        <ProductGrid onBuyNow={handleBuyNow} showCategoryFilters={false} />
+
+        <CustomerCareSection />
+      </main>
+    </StoreLayout>
+  )
+}
+
+export default Home

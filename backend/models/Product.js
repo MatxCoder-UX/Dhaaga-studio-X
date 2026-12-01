@@ -1,0 +1,52 @@
+import mongoose from 'mongoose';
+import productDepartments from '../data/productDepartments.js';
+
+const productColorSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 40 },
+    hex: { type: String, required: true, match: /^#[0-9A-F]{6}$/ },
+    isAvailable: { type: Boolean, default: true },
+  },
+  { _id: false },
+);
+
+const productSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 140 },
+    slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    description: { type: String, required: true, trim: true, maxlength: 3000 },
+    features: { type: [{ type: String, trim: true, maxlength: 180 }], default: [] },
+    uses: { type: [{ type: String, trim: true, maxlength: 180 }], default: [] },
+    material: { type: String, trim: true, maxlength: 250, default: '' },
+    dimensions: { type: String, trim: true, maxlength: 250, default: '' },
+    careInstructions: { type: String, trim: true, maxlength: 500, default: '' },
+    colors: { type: [productColorSchema], default: [] },
+    sizes: { type: [{ type: String, trim: true, maxlength: 32 }], default: [] },
+    department: {
+      type: String,
+      enum: productDepartments.map(({ slug }) => slug),
+      default: 'menswear',
+      index: true,
+    },
+    category: { type: String, required: true, trim: true, maxlength: 80 },
+    brand: { type: String, default: 'Dhaaga', trim: true, maxlength: 100 },
+    imageUrl: { type: String, required: true, trim: true },
+    price: { type: Number, required: true, min: 0 },
+    compareAtPrice: { type: Number, default: 0, min: 0 },
+    isHotSale: { type: Boolean, default: false },
+    saleDiscountPercent: { type: Number, default: 0, min: 0, max: 100 },
+    saleStartsAt: { type: Date, default: null },
+    saleEndsAt: { type: Date, default: null },
+    stock: { type: Number, required: true, min: 0, default: 0 },
+    rating: { type: Number, default: 4.8, min: 0, max: 5 },
+    isActive: { type: Boolean, default: true },
+    isFeatured: { type: Boolean, default: false },
+    catalogImageVersion: { type: Number, default: 0, select: false },
+  },
+  { timestamps: true },
+);
+
+productSchema.index({ category: 1, isActive: 1 });
+productSchema.index({ name: 'text', description: 'text', category: 'text' });
+
+export default mongoose.model('Product', productSchema);
