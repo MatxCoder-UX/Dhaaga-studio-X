@@ -182,7 +182,7 @@ export const uploadProductImage = (req, res) => {
   if (!req.file) return res.status(400).json({ message: 'Choose an image to upload.' });
   return res.status(201).json({
     message: 'Product image uploaded.',
-    imageUrl: `/uploads/${req.file.filename}`,
+    imageUrl: req.file.url || `/uploads/${req.file.filename}`,
   });
 };
 

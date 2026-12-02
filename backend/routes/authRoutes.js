@@ -16,7 +16,7 @@ import {
   googleAuthCallback,
 } from '../controllers/authController.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
-import { uploadImage } from '../middleware/imageUpload.js';
+import { persistUploadedImage, uploadImage } from '../middleware/imageUpload.js';
 
 const router = Router();
 
@@ -29,7 +29,7 @@ router.get('/google/callback', googleAuthCallback);
 router.post('/login', login);
 router.get('/me', requireAuth, getCurrentUser);
 router.patch('/profile', requireAuth, updateProfile);
-router.post('/profile/avatar', requireAuth, uploadImage.single('image'), uploadProfileAvatar);
+router.post('/profile/avatar', requireAuth, uploadImage.single('image'), persistUploadedImage, uploadProfileAvatar);
 router.get('/admin/users', requireAuth, requireAdmin, getAdminUsers);
 router.get('/admin/users/:id/activity', requireAuth, requireAdmin, getAdminUserActivity);
 router.patch('/admin/users/:id', requireAuth, requireAdmin, updateAdminUser);

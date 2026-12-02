@@ -447,7 +447,7 @@ export const updateProfile = async (req, res, next) => {
 export const uploadProfileAvatar = async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ message: 'Choose an image to upload.' });
-    req.user.avatarUrl = `/uploads/${req.file.filename}`;
+    req.user.avatarUrl = req.file.url || `/uploads/${req.file.filename}`;
     await req.user.save();
     await recordUserActivity(req.user._id, 'profile_updated', 'Profile photo updated');
     return res.status(200).json({

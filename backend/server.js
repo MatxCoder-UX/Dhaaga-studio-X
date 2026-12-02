@@ -39,42 +39,9 @@ if (process.env.NODE_ENV !== 'production') {
 app.use(cors({
   origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
 }));
-app.post('/api/payments/safepay/webhook', express.raw({ type: 'application/json' }), handleSafepayWebhook);
-app.use('/uploads', express.static(uploadDirectory, { maxAge: '1d', immutable: true }));
-app.use(express.json({ limit: '1mb' }));
-
-app.get('/api/health', (_req, res) => {
-  res.status(200).json({
-    status: 'ok',
-    message: 'Ecommerce API is running.',
-    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
-  });
-});
-
-app.use('/api/auth', authRoutes);
-app.use('/api/payments', paymentRoutes);
-app.use('/api/coupons', couponRoutes);
-app.use('/api/complaints', complaintRoutes);
-app.use('/api/products', productRoutes);
-app.use('/api/orders', orderRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/settings', settingsRoutes);
-app.use('/api/reviews', reviewRoutes);
-
-app.use((req, res) => {
-  res.status(404).json({ message: `Route ${req.method} ${req.originalUrl} not found.` });
-});
-
-app.use((error, _req, res, _next) => {
-  console.error('API request failed:', error);
-  if (error.name === 'MulterError' || error.code === 'INVALID_IMAGE_TYPE') {
-    return res.status(400).json({ message: error.code === 'LIMIT_FILE_SIZE' ? 'Image must be 8 MB or smaller.' : error.message });
-  }
-  if (error.name === 'ValidationError' || error.name === 'CastError') {
-    return res.status(400).json({ message: 'The submitted data is invalid.' });
-  }
-  return res.status(500).json({ message: 'The server could not complete the request.' });
-});
+if (!process.env.VERCEL) {
+  app.use('/uploads', express.static(uploadDirectory, { maxAge: '1d', immutable: true }));
+}
 
 const initializeStore = async () => {
   const catalogResult = await Product.bulkWrite(allSeedProducts.map((product) => ({
@@ -168,14 +135,98 @@ const initializeStore = async () => {
   console.log(`Created administrator account for ${email}.`);
 };
 
-const startServer = async () => {
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-    throw new Error('Set JWT_SECRET to a random secret of at least 32 characters in backend/.env.');
+let initializationPromise;
+let lastExpiredOrderCheck = 0;
+let expiredOrderCheckPromise;
+
+const releaseExpiredOrdersIfDue = async () => {
+  if (Date.now() - lastExpiredOrderCheck < 60 * 1000) return;
+  if (!expiredOrderCheckPromise) {
+    expiredOrderCheckPromise = releaseExpiredSafepayOrders()
+      .then(() => {
+        lastExpiredOrderCheck = Date.now();
+      })
+      .finally(() => {
+        expiredOrderCheckPromise = undefined;
+      });
+  }
+  await expiredOrderCheckPromise;
+};
+
+const ensureStoreInitialized = async () => {
+  if (!initializationPromise) {
+    initializationPromise = (async () => {
+      if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+        throw new Error('Set JWT_SECRET to a random secret of at least 32 characters in the deployment environment.');
+      }
+
+      await connectDatabase();
+      await initializeStore();
+      await releaseExpiredSafepayOrders();
+      lastExpiredOrderCheck = Date.now();
+    })().catch((error) => {
+      initializationPromise = undefined;
+      throw error;
+    });
   }
 
-  await connectDatabase();
-  await initializeStore();
-  await releaseExpiredSafepayOrders();
+  await initializationPromise;
+  if (process.env.VERCEL) await releaseExpiredOrdersIfDue();
+};
+
+app.use(async (_req, _res, next) => {
+  try {
+    await ensureStoreInitialized();
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/payments/safepay/webhook', express.raw({ type: 'application/json' }), handleSafepayWebhook);
+app.use(express.json({ limit: '1mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    message: 'Ecommerce API is running.',
+    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+  });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/coupons', couponRoutes);
+app.use('/api/complaints', complaintRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/reviews', reviewRoutes);
+
+app.use((req, res) => {
+  res.status(404).json({ message: `Route ${req.method} ${req.originalUrl} not found.` });
+});
+
+app.use((error, _req, res, _next) => {
+  console.error('API request failed:', error);
+  if (error.name === 'MulterError' || error.code === 'INVALID_IMAGE_TYPE') {
+    const sizeLimit = process.env.VERCEL ? '4 MB' : '8 MB';
+    return res.status(400).json({ message: error.code === 'LIMIT_FILE_SIZE' ? `Image must be ${sizeLimit} or smaller.` : error.message });
+  }
+  if (error.code === 'BLOB_STORAGE_NOT_CONFIGURED') {
+    return res.status(503).json({ message: error.message });
+  }
+  if (error.name === 'ValidationError' || error.name === 'CastError') {
+    return res.status(400).json({ message: 'The submitted data is invalid.' });
+  }
+  return res.status(500).json({ message: 'The server could not complete the request.' });
+});
+
+const startServer = async () => {
+  await ensureStoreInitialized();
+  if (process.env.VERCEL) return;
+
   const paymentExpiryInterval = setInterval(() => {
     releaseExpiredSafepayOrders().catch((error) => {
       console.error('Unable to release expired Safepay orders:', error);
@@ -187,9 +238,11 @@ const startServer = async () => {
   });
 };
 
-startServer().catch((error) => {
-  console.error('Unable to start Ecommerce API:', error);
-  process.exitCode = 1;
-});
+if (!process.env.VERCEL) {
+  startServer().catch((error) => {
+    console.error('Unable to start Ecommerce API:', error);
+    process.exitCode = 1;
+  });
+}
 
 export default app;
