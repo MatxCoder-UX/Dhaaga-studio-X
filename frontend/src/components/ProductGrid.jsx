@@ -64,7 +64,10 @@ const ProductGrid = ({
         if (active) setProducts(items)
       })
       .catch((requestError) => {
-        if (active) setError(requestError.message)
+        if (active) {
+          console.error('Unable to load storefront products:', requestError)
+          setError('Our collection is temporarily unavailable. Please try again shortly.')
+        }
       })
       .finally(() => {
         if (active) setIsLoading(false)
@@ -271,7 +274,7 @@ const ProductGrid = ({
         <span>Designed for everyday living</span>
       </div>
 
-      {error && <div className="notice-box" role="alert">{error} Make sure the backend and MongoDB are running.</div>}
+      {error && <div className="notice-box" role="alert">{error}</div>}
       {isLoading && <div className="product-grid">{Array.from({ length: 6 }, (_, index) => <div className="product-skeleton" key={index} />)}</div>}
       {!isLoading && !error && visibleProducts.length > 0 && (
         <div className="product-grid product-grid-collection">
