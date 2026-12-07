@@ -103,6 +103,21 @@ const settleSafepayPayment = async ({ orderId, trackerId, state, amount, currenc
 
   const customer = await User.findById(order.user).select('email').lean();
   const emailNotifications = await notifyOrderRecipients(order, customer?.email || '');
+  const paymentRecipient = emailNotifications.customerRecipient;
+  if (!paymentRecipient) {
+    emailNotifications.paymentReceivedSent = false;
+    emailNotifications.paymentReceivedError = emailNotifications.customerError || 'Customer email address not found.';
+  } else {
+    try {
+      await sendCustomerPaymentReceivedEmail({ order, customerEmail: paymentRecipient });
+      emailNotifications.paymentReceivedSent = true;
+      emailNotifications.paymentReceivedRecipient = paymentRecipient;
+    } catch (error) {
+      logEmailError(`Safepay payment confirmation email failed for ${order.orderNumber}`, error);
+      emailNotifications.paymentReceivedSent = false;
+      emailNotifications.paymentReceivedError = getEmailErrorMessage(error);
+    }
+  }
   return { order, emailNotifications };
 };
 
