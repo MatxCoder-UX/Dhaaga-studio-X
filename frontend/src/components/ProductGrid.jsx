@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Flame, Search, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { apiRequest, formatPrice } from '../lib/api'
+import { formatPrice, getProducts } from '../lib/api'
 import { getSalePrice, isSaleActive, useSaleClock } from '../lib/sales'
 import { getPaginationItems } from '../lib/pagination'
 import BrandLogo from './BrandLogo'
@@ -58,16 +58,18 @@ const ProductGrid = ({
   const broadcastType = promoType || (tickerType === 'sale' || tickerType === 'recommended' ? tickerType : 'collection')
 
   useEffect(() => {
-    const controller = new AbortController()
-    apiRequest('/products', { signal: controller.signal })
-      .then(setProducts)
+    let active = true
+    getProducts()
+      .then((items) => {
+        if (active) setProducts(items)
+      })
       .catch((requestError) => {
-        if (requestError.name !== 'AbortError') setError(requestError.message)
+        if (active) setError(requestError.message)
       })
       .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false)
+        if (active) setIsLoading(false)
       })
-    return () => controller.abort()
+    return () => { active = false }
   }, [])
 
   const categories = useMemo(
@@ -221,9 +223,6 @@ const ProductGrid = ({
           </label>
           <div
             className={`sort-control sort-control-custom${sortOpen ? ' is-open' : ''}`}
-            onMouseEnter={() => setSortOpen(true)}
-            onMouseLeave={() => setSortOpen(false)}
-            onFocus={() => setSortOpen(true)}
             onBlur={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget)) setSortOpen(false)
             }}

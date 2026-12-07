@@ -6073,3 +6073,36 @@ body { background: var(--paper); }
   box-shadow: inset 0 1px 0 #fff;
 }
 .admin-nav-item.complaints-nav-item:not(.active) svg { color: #b34f9c; }
+
+@media (max-width: 700px) {
+  .header-search { position: static; }
+  #root .header-search:hover,
+  #root .header-search:focus-within { transform: none; box-shadow: none; }
+  .header-search input { top: calc(100% + 8px); right: 16px; z-index: 36; }
+  .header-search-results { top: calc(100% + 54px); right: 16px; z-index: 35; }
+  .shop-tools { justify-content: flex-start; }
+  .sort-control-custom { margin-left: auto; }
+  .sort-control-custom.is-open { width: min(226px, calc(100vw - 32px)); flex-wrap: wrap; border-radius: 16px; }
+  .sort-control-custom .sort-options {
+    display: none;
+    position: static;
+    width: 100%;
+    flex: 0 0 100%;
+    margin-top: 4px;
+    border: 0;
+    border-top: 1px solid #e4dfd3;
+    border-radius: 0;
+    padding: 5px 0 0;
+    background: transparent;
+    box-shadow: none;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    visibility: visible;
+  }
+  .sort-control-custom.is-open .sort-options { display: grid; }
+  .department-showcase-card.is-left,
+  .department-showcase-card.is-right { visibility: hidden; opacity: 0; }
+  #root .department-category-wheel::before,
+  #root .department-category-wheel .department-category-orbit { animation: none; }
+}

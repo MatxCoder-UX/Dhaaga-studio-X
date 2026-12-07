@@ -28,6 +28,17 @@ export const apiRequest = async (path, options = {}) => {
   return data
 }
 
+let pendingProductsRequest
+
+export const getProducts = () => {
+  if (!pendingProductsRequest) {
+    pendingProductsRequest = apiRequest('/products').finally(() => {
+      pendingProductsRequest = null
+    })
+  }
+  return pendingProductsRequest
+}
+
 export const resolveMediaUrl = (url = '') => {
   if (!url || /^https?:\/\//i.test(url) || url.startsWith('data:')) return url
   const apiOrigin = API_URL.replace(/\/api\/?$/, '')

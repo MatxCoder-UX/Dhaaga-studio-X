@@ -49,7 +49,14 @@ const DepartmentPage = () => {
       <main className="department-page">
         <section className="department-hero">
           <img
-            src={`https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=2200&q=88`}
+            src={`https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=1200&q=76`}
+            srcSet={[480, 768, 1200, 1600]
+              .map((width) => `https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=${width}&q=76 ${width}w`)
+              .join(', ')}
+            sizes="100vw"
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
             alt=""
           />
           <div className="department-hero-shade" />
@@ -135,9 +142,10 @@ const DepartmentPage = () => {
                           <span className="department-category-orbit" aria-hidden="true" />
                           <img
                             className="department-category-image"
-                            src={`https://images.unsplash.com/${subcategory.image}?auto=format&fit=crop&w=600&h=600&q=82`}
+                            src={`https://images.unsplash.com/${subcategory.image}?auto=format&fit=crop&w=360&h=360&q=75`}
                             alt=""
                             loading="lazy"
+                            decoding="async"
                           />
                         </span>
                         <span className="department-category-copy">

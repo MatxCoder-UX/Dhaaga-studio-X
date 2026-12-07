@@ -46,6 +46,10 @@ const heroSlides = [
   },
 ]
 
+const unsplashImageUrl = (image, width, height, quality = 75) => (
+  `https://images.unsplash.com/${image}?auto=format&fit=crop&w=${width}${height ? `&h=${height}` : ''}&q=${quality}`
+)
+
 const Home = () => {
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -57,6 +61,7 @@ const Home = () => {
   const departmentStageRef = useRef(null)
   const departmentWheelLocked = useRef(false)
   const departmentWheelReset = useRef(null)
+  const activeHero = heroSlides[activeSlide]
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
@@ -72,8 +77,8 @@ const Home = () => {
     if (!stage || departmentCount < 2) return undefined
 
     const handleWheel = (event) => {
-      const horizontalScroll = Math.abs(event.deltaX) > Math.abs(event.deltaY)
-      const scrollDistance = horizontalScroll ? event.deltaX : event.deltaY
+      if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
+      const scrollDistance = event.deltaX
       if (Math.abs(scrollDistance) < 12) return
 
       event.preventDefault()
@@ -140,30 +145,35 @@ const Home = () => {
           aria-roledescription="carousel"
           aria-label="Dhaaga Studio featured collections"
         >
-          {heroSlides.map((slide, index) => (
-            <img
-              key={slide.image}
-              className={index === activeSlide ? 'hero-background active' : 'hero-background'}
-              src={`https://images.unsplash.com/${slide.image}?auto=format&fit=crop&w=2400&q=90`}
-              alt=""
-              aria-hidden="true"
-            />
-          ))}
+          <img
+            key={activeHero.image}
+            className="hero-background active"
+            src={unsplashImageUrl(activeHero.image, 960, undefined, 75)}
+            srcSet={[480, 768, 1200, 1600, 1920]
+              .map((width) => `${unsplashImageUrl(activeHero.image, width, undefined, 75)} ${width}w`)
+              .join(', ')}
+            sizes="100vw"
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
+            alt=""
+            aria-hidden="true"
+          />
           <div className="hero-shade" />
           <div className="hero-copy" key={activeSlide}>
-            <p className="eyebrow"><Sparkles size={14} /> {heroSlides[activeSlide].eyebrow}</p>
-            <h1>{heroSlides[activeSlide].heading}</h1>
-            <p className="hero-description">{heroSlides[activeSlide].description}</p>
-            {heroSlides[activeSlide].link.startsWith('/')
-              ? <Link className="primary-button" to={heroSlides[activeSlide].link}>{heroSlides[activeSlide].linkLabel} <ArrowRight size={17} /></Link>
-              : <a className="primary-button" href={heroSlides[activeSlide].link}>{heroSlides[activeSlide].linkLabel} <ArrowRight size={17} /></a>}
+            <p className="eyebrow"><Sparkles size={14} /> {activeHero.eyebrow}</p>
+            <h1>{activeHero.heading}</h1>
+            <p className="hero-description">{activeHero.description}</p>
+            {activeHero.link.startsWith('/')
+              ? <Link className="primary-button" to={activeHero.link}>{activeHero.linkLabel} <ArrowRight size={17} /></Link>
+              : <a className="primary-button" href={activeHero.link}>{activeHero.linkLabel} <ArrowRight size={17} /></a>}
             <div className="hero-note"><span className="note-line" /> Made for your everyday. Made in Pakistan.</div>
           </div>
           <div className="hero-highlights" aria-label="Store highlights">
             <div><strong>{String(departments.length || 10).padStart(2, '0')}</strong><span>Curated departments</span></div>
             <div><strong>COD</strong><span>Cash on delivery</span></div>
           </div>
-          <div className="hero-caption"><span>THE DHAAGA EDIT</span><strong>{heroSlides[activeSlide].caption}</strong><ArrowUpRight size={18} /></div>
+          <div className="hero-caption"><span>THE DHAAGA EDIT</span><strong>{activeHero.caption}</strong><ArrowUpRight size={18} /></div>
           <div className="hero-carousel-controls" aria-label="Choose a featured poster">
             <button type="button" aria-label="Previous poster" onClick={() => showSlide(activeSlide - 1)}><ArrowLeft size={15} /></button>
             {heroSlides.map((slide, index) => (
@@ -193,9 +203,10 @@ const Home = () => {
                     key={department.slug}
                   >
                     <img
-                      src={`https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=520&h=300&q=80`}
+                      src={unsplashImageUrl(department.image, 320, 190, 75)}
                       alt=""
                       loading="lazy"
+                      decoding="async"
                     />
                     <span>{department.name}</span>
                     <ArrowUpRight size={14} aria-hidden="true" />
@@ -264,11 +275,14 @@ const Home = () => {
                       <span className="department-showcase-index-track"><span style={{ width: `${((index + 1) / departments.length) * 100}%` }} /></span>
                     </span>
                     <span className="department-showcase-art">
-                      <img
-                        src={`https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=520&h=520&q=82`}
-                        alt=""
-                        loading="lazy"
-                      />
+                      {position !== 'hidden' && (
+                        <img
+                          src={unsplashImageUrl(department.image, 320, 320, 75)}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      )}
                     </span>
                     <span className="department-showcase-caption">
                       <strong>{department.name}</strong>
