@@ -2805,6 +2805,7 @@ body { background: var(--paper); }
   }
 
   .mobile-nav .product-nav-menu.open .product-dropdown-menu { display: grid; }
+  .mobile-nav .product-nav-menu.open .product-dropdown-menu { transform: none; }
 }
 
 .auth-page {
