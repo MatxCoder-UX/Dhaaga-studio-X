@@ -17,7 +17,7 @@ const emptyContactSettings = {
 };
 
 const publicSettings = (settings = {}) => Object.fromEntries(
-  Object.keys(emptyContactSettings).map((field) => [field, settings[field] || '']),
+  Object.keys(emptyContactSettings).map((field) => [field, settings?.[field] || '']),
 );
 
 const isValidProfileUrl = (value, host) => {
