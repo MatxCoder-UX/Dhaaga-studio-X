@@ -1,18 +1,5 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { BrowserRouter, Link, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
-import AdminDashboard from './pages/AdminDashboard'
-import Cart from './pages/Cart'
-import Checkout from './pages/Checkout'
-import CollectionPage from './pages/CollectionPage'
-import Contact from './pages/Contact'
-import DepartmentPage from './pages/DepartmentPage'
-import Favorites from './pages/Favorites'
-import Login from './pages/Login'
-import OrderConfirmation from './pages/OrderConfirmation'
-import OrderEmailAction from './pages/OrderEmailAction'
-import Orders from './pages/Orders'
-import ProductDetail from './pages/ProductDetail'
-import ProfileSettings from './pages/ProfileSettings'
 import Home from './components/Home'
 import AppLoader from './components/AppLoader'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -21,6 +8,20 @@ import { AuthProvider } from './context/AuthContext'
 import CartProvider from './context/CartContext'
 import WishlistProvider from './context/WishlistContext'
 import AuthTransition from './components/AuthTransition'
+
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const Cart = lazy(() => import('./pages/Cart'))
+const Checkout = lazy(() => import('./pages/Checkout'))
+const CollectionPage = lazy(() => import('./pages/CollectionPage'))
+const Contact = lazy(() => import('./pages/Contact'))
+const DepartmentPage = lazy(() => import('./pages/DepartmentPage'))
+const Favorites = lazy(() => import('./pages/Favorites'))
+const Login = lazy(() => import('./pages/Login'))
+const OrderConfirmation = lazy(() => import('./pages/OrderConfirmation'))
+const OrderEmailAction = lazy(() => import('./pages/OrderEmailAction'))
+const Orders = lazy(() => import('./pages/Orders'))
+const ProductDetail = lazy(() => import('./pages/ProductDetail'))
+const ProfileSettings = lazy(() => import('./pages/ProfileSettings'))
 
 const RouteLoader = () => {
   const location = useLocation()
@@ -82,27 +83,29 @@ const App = () => (
         <BrowserRouter>
           <ScrollToTop />
           <RouteLoader />
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/products/:slug" element={<ProductDetail />} />
-            <Route path="/departments/:departmentSlug/:subcategorySlug" element={<DepartmentPage />} />
-            <Route path="/departments/:departmentSlug" element={<DepartmentPage />} />
-            <Route path="/collections/:slug" element={<CollectionPage />} />
-            <Route path="/hot-sale" element={<CollectionPage featuredType="hot-sale" />} />
-            <Route path="/most-recommended" element={<CollectionPage featuredType="most-recommended" />} />
-            <Route path="/contact" element={<Contact />} />
-            <Route path="/favorites" element={<Favorites />} />
-            <Route path="/cart" element={<Cart />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/oauth/callback" element={<OAuthCallback />} />
-            <Route path="/checkout" element={<ProtectedRoute><Checkout /></ProtectedRoute>} />
-            <Route path="/orders" element={<ProtectedRoute><Orders /></ProtectedRoute>} />
-            <Route path="/settings/profile" element={<ProtectedRoute><ProfileSettings /></ProtectedRoute>} />
-            <Route path="/order-confirmation/:orderNumber" element={<ProtectedRoute><OrderConfirmation /></ProtectedRoute>} />
-            <Route path="/order-email-action" element={<OrderEmailAction />} />
-            <Route path="/admin" element={<ProtectedRoute admin><AdminDashboard /></ProtectedRoute>} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
+          <Suspense fallback={<AppLoader label="Arranging the details" />}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/products/:slug" element={<ProductDetail />} />
+              <Route path="/departments/:departmentSlug/:subcategorySlug" element={<DepartmentPage />} />
+              <Route path="/departments/:departmentSlug" element={<DepartmentPage />} />
+              <Route path="/collections/:slug" element={<CollectionPage />} />
+              <Route path="/hot-sale" element={<CollectionPage featuredType="hot-sale" />} />
+              <Route path="/most-recommended" element={<CollectionPage featuredType="most-recommended" />} />
+              <Route path="/contact" element={<Contact />} />
+              <Route path="/favorites" element={<Favorites />} />
+              <Route path="/cart" element={<Cart />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/oauth/callback" element={<OAuthCallback />} />
+              <Route path="/checkout" element={<ProtectedRoute><Checkout /></ProtectedRoute>} />
+              <Route path="/orders" element={<ProtectedRoute><Orders /></ProtectedRoute>} />
+              <Route path="/settings/profile" element={<ProtectedRoute><ProfileSettings /></ProtectedRoute>} />
+              <Route path="/order-confirmation/:orderNumber" element={<ProtectedRoute><OrderConfirmation /></ProtectedRoute>} />
+              <Route path="/order-email-action" element={<OrderEmailAction />} />
+              <Route path="/admin" element={<ProtectedRoute admin><AdminDashboard /></ProtectedRoute>} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </WishlistProvider>
     </CartProvider>
