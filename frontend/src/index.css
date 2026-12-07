@@ -4468,7 +4468,7 @@ body { background: var(--paper); }
   #root .department-category-wheel .department-category-card {
     width: 108px;
     min-height: 96px;
-    animation: none;
+    animation: department-subcategory-orbit 46s linear infinite;
     transform: translate(-50%, -50%) rotate(var(--category-angle)) translateX(var(--wheel-radius)) rotate(var(--category-counter-angle));
   }
   #root .department-category-wheel .department-category-card:hover,
@@ -6103,6 +6103,4 @@ body { background: var(--paper); }
   .sort-control-custom.is-open .sort-options { display: grid; }
   .department-showcase-card.is-left,
   .department-showcase-card.is-right { visibility: hidden; opacity: 0; }
-  #root .department-category-wheel::before,
-  #root .department-category-wheel .department-category-orbit { animation: none; }
 }

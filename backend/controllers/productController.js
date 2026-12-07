@@ -218,7 +218,10 @@ export const getProducts = async (req, res, next) => {
       newest: { createdAt: -1 },
     };
     const sort = sortMap[req.query.sort] || sortMap.featured;
-    const products = await Product.find(filter).sort(sort).lean();
+    const products = await Product.find(filter)
+      .sort(sort)
+      .select('name slug description department category brand imageUrl price compareAtPrice isHotSale saleDiscountPercent saleStartsAt saleEndsAt stock rating isFeatured createdAt sizes colors.name colors.isAvailable')
+      .lean();
     return res.status(200).json(products);
   } catch (error) {
     return next(error);

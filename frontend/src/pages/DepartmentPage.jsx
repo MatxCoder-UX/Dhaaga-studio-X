@@ -143,6 +143,10 @@ const DepartmentPage = () => {
                           <img
                             className="department-category-image"
                             src={`https://images.unsplash.com/${subcategory.image}?auto=format&fit=crop&w=360&h=360&q=75`}
+                            srcSet={[96, 160, 240, 360]
+                              .map((width) => `https://images.unsplash.com/${subcategory.image}?auto=format&fit=crop&w=${width}&h=${width}&q=75 ${width}w`)
+                              .join(', ')}
+                            sizes="(max-width: 700px) 32px, (max-width: 1000px) 49px, 56px"
                             alt=""
                             loading="lazy"
                             decoding="async"
