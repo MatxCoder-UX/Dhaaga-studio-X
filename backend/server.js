@@ -13,6 +13,7 @@ import paymentRoutes from './routes/paymentRoutes.js';
 import productRoutes from './routes/productRoutes.js';
 import settingsRoutes from './routes/settingsRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
+import seoRoutes from './routes/seoRoutes.js';
 import Product from './models/Product.js';
 import User from './models/User.js';
 import legacyProductCategories from './data/legacyProductCategories.js';
@@ -203,6 +204,7 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api/seo', seoRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: `Route ${req.method} ${req.originalUrl} not found.` });

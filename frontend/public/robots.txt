@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /cart
+Disallow: /checkout
+Disallow: /favorites
+Disallow: /login
+Disallow: /oauth/
+Disallow: /order-confirmation/
+Disallow: /order-email-action
+Disallow: /orders
+Disallow: /settings/
+
+Sitemap: https://dhaaga-studio-x.vercel.app/sitemap.xml
