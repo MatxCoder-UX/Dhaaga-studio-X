@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Flame, Search, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, Flame, Search, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { formatPrice, getProducts } from '../lib/api'
 import { getSalePrice, isSaleActive, useSaleClock } from '../lib/sales'
@@ -233,7 +233,6 @@ const ProductGrid = ({
               if (event.key === 'Escape') setSortOpen(false)
             }}
           >
-            <ArrowDownUp size={15} />
             <button
               className="sort-trigger"
               type="button"
