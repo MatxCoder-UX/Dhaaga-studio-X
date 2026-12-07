@@ -6,7 +6,7 @@ import StoreSettings from '../models/StoreSettings.js';
 import User from '../models/User.js';
 import { calculateCouponDiscount, findUsableCoupon } from '../services/couponService.js';
 import { parseOrderItems, resolveOrderItemColor, resolveOrderItemSize } from '../services/orderItemOptions.js';
-import { getEmailErrorMessage, isEmailConfigured, isReservedExampleEmailAddress, logEmailError, sendAdminOrderEmail, sendAdminOrderStatusEmail, sendCustomerOrderEmail, sendCustomerOrderConfirmationEmail, sendCustomerPaymentReceivedEmail, sendCustomerOrderShippedEmail, sendCustomerOrderDeliveredEmail } from '../services/emailService.js';
+import { getEmailErrorMessage, isEmailConfigured, isReservedExampleEmailAddress, logEmailError, sendAdminOrderEmail, sendCustomerOrderEmail, sendCustomerOrderConfirmationEmail, sendCustomerPaymentReceivedEmail, sendCustomerOrderShippedEmail, sendCustomerOrderDeliveredEmail } from '../services/emailService.js';
 import { createOrderEmailActionToken, verifyOrderEmailActionToken } from '../services/orderEmailActionToken.js';
 import { getProductPrice } from '../services/productPricing.js';
 import {
@@ -209,38 +209,6 @@ const notifyOrderRecipients = async (order, customerEmail) => {
     result.adminError = getEmailErrorMessage(adminEmailResults.find((emailResult) => emailResult.status === 'rejected')?.reason)
   }
   return result
-}
-
-const notifyAdminsForNextOrderAction = async (order, customerEmail, currentStatus) => {
-  const nextStatus = { confirmed: 'shipped', shipped: 'delivered' }[currentStatus]
-  if (!nextStatus || !isEmailConfigured()) return
-
-  let adminRecipients
-  try {
-    adminRecipients = await getOrderAdminRecipients()
-  } catch (error) {
-    logEmailError(`Unable to find administrators for order ${order.orderNumber}`, error)
-    return
-  }
-
-  if (!adminRecipients.length) {
-    console.error(`No deliverable administrator email is available for order ${order.orderNumber}.`)
-    return
-  }
-
-  const results = await Promise.allSettled(adminRecipients.map(async ({ adminId, email }) =>
-    sendAdminOrderStatusEmail({
-      order,
-      customerEmail,
-      adminEmail: email,
-      actionUrl: adminId ? createOrderActionUrl(order._id, adminId, nextStatus) : undefined,
-      nextStatus,
-    })))
-  results.forEach((result) => {
-    if (result.status === 'rejected') {
-      logEmailError(`Administrator order action email failed for ${order.orderNumber}`, result.reason)
-    }
-  })
 }
 
 export const placeOrder = async (req, res, next) => {
@@ -658,7 +626,7 @@ const allowedTransitions = {
 
 const getOrderStatusMessage = (status, emailNotification) => (
   emailNotification?.sent
-    ? `Order status updated and ${emailNotification.type === 'order_shipped' ? 'shipped' : emailNotification.type === 'order_delivered' ? 'delivered' : 'confirmation'} email sent.`
+    ? `Order status updated and ${emailNotification.type === 'order_shipped' ? 'shipped' : emailNotification.type === 'order_delivered' ? 'delivered' : 'confirmation'} email sent to ${emailNotification.recipient}.`
     : emailNotification?.sent === false
       ? `Order status updated, but email failed: ${emailNotification.error}`
       : 'Order status updated.'
@@ -751,7 +719,6 @@ const transitionOrderStatus = async (orderId, status) => {
   if (status === 'delivered') {
     emailNotification = await notifyDeliveredCustomer(order)
   }
-  await notifyAdminsForNextOrderAction(order, customerEmail || emailNotification?.recipient || '', status)
 
   return { order, emailNotification }
 }
@@ -848,7 +815,7 @@ export const updateOrderPaymentStatus = async (req, res, next) => {
     }
     return res.status(200).json({
       message: emailNotification?.sent
-        ? 'Payment status updated and confirmation email sent.'
+        ? `Payment status updated and confirmation email sent to ${emailNotification.recipient}.`
         : emailNotification?.sent === false
           ? `Payment status updated, but email failed: ${emailNotification.error}`
           : 'Payment status updated.',
