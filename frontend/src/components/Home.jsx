@@ -57,6 +57,7 @@ const Home = () => {
   const [departments, setDepartments] = useState([])
   const [departmentError, setDepartmentError] = useState('')
   const [activeDepartment, setActiveDepartment] = useState(0)
+  const [departmentRotationPaused, setDepartmentRotationPaused] = useState(false)
   const departmentTouchStart = useRef(null)
   const departmentStageRef = useRef(null)
   const departmentWheelLocked = useRef(false)
@@ -70,6 +71,16 @@ const Home = () => {
     }, 5000)
     return () => window.clearInterval(timerId)
   }, [])
+
+  useEffect(() => {
+    if (departments.length < 2 || departmentRotationPaused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return undefined
+    }
+    const timerId = window.setInterval(() => {
+      setActiveDepartment((current) => (current + 1) % departments.length)
+    }, 4200)
+    return () => window.clearInterval(timerId)
+  }, [departmentRotationPaused, departments.length])
 
   useEffect(() => {
     const stage = departmentStageRef.current
@@ -131,10 +142,12 @@ const Home = () => {
   }
 
   const finishDepartmentSwipe = (event) => {
-    if (departmentTouchStart.current === null) return
-    const swipeDistance = event.changedTouches[0].clientX - departmentTouchStart.current
-    if (Math.abs(swipeDistance) > 45) moveDepartment(swipeDistance < 0 ? 1 : -1)
+    if (departmentTouchStart.current !== null && event.changedTouches.length > 0) {
+      const swipeDistance = event.changedTouches[0].clientX - departmentTouchStart.current
+      if (Math.abs(swipeDistance) > 45) moveDepartment(swipeDistance < 0 ? 1 : -1)
+    }
     departmentTouchStart.current = null
+    setDepartmentRotationPaused(false)
   }
 
   return (
@@ -240,8 +253,20 @@ const Home = () => {
           className="department-showcase"
           id="departments"
           aria-label="Shop by department"
-          onTouchStart={(event) => { departmentTouchStart.current = event.touches[0].clientX }}
+          onMouseEnter={() => setDepartmentRotationPaused(true)}
+          onMouseLeave={(event) => setDepartmentRotationPaused(event.currentTarget.contains(document.activeElement))}
+          onFocusCapture={() => setDepartmentRotationPaused(true)}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(':hover')) {
+              setDepartmentRotationPaused(false)
+            }
+          }}
+          onTouchStart={(event) => {
+            departmentTouchStart.current = event.touches[0].clientX
+            setDepartmentRotationPaused(true)
+          }}
           onTouchEnd={finishDepartmentSwipe}
+          onTouchCancel={finishDepartmentSwipe}
         >
           <div className="department-showcase-heading">
             <div className="department-heading-ribbon-copy">
@@ -275,12 +300,15 @@ const Home = () => {
                       <span className="department-showcase-index-track"><span style={{ width: `${((index + 1) / departments.length) * 100}%` }} /></span>
                     </span>
                     <span className="department-showcase-art">
+                      <span className="department-showcase-art-fallback" aria-hidden="true"><Sparkles size={38} /></span>
                       {position !== 'hidden' && (
                         <img
                           src={unsplashImageUrl(department.image, 320, 320, 75)}
                           alt=""
-                          loading="lazy"
+                          loading="eager"
+                          fetchPriority={position === 'center' ? 'high' : 'auto'}
                           decoding="async"
+                          onError={(event) => { event.currentTarget.style.display = 'none' }}
                         />
                       )}
                     </span>

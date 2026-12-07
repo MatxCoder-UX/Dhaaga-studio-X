@@ -264,7 +264,11 @@ img { display: block; max-width: 100%; }
 .department-showcase-index-track > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #536345, #b49168); transition: width .65s cubic-bezier(.22,1,.36,1); }
 .department-showcase-card.is-center .department-showcase-index-current { animation: department-index-arrive .45s cubic-bezier(.22,1,.36,1) both; }
 .department-showcase-art { position: absolute; top: 48px; display: grid; width: 116px; height: 116px; place-items: center; overflow: hidden; border: 7px solid rgba(255,255,255,.9); border-radius: 50%; background: rgba(255,255,255,.7); box-shadow: 0 9px 24px rgba(46,51,44,.12); transition: transform .5s cubic-bezier(.2,.8,.2,1), box-shadow .4s ease; }
-.department-showcase-art img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+.department-showcase-art-fallback { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 35% 25%, #fff, #e8defa 72%); color: #8062bc; }
+.department-showcase-card:nth-child(4n + 2) .department-showcase-art-fallback { background: radial-gradient(circle at 35% 25%, #fff, #d9f6fc 72%); color: #2397aa; }
+.department-showcase-card:nth-child(4n + 3) .department-showcase-art-fallback { background: radial-gradient(circle at 35% 25%, #fff, #ffe9dc 72%); color: #e8794f; }
+.department-showcase-card:nth-child(4n + 4) .department-showcase-art-fallback { background: radial-gradient(circle at 35% 25%, #fff, #e5f6df 72%); color: #65a86a; }
+.department-showcase-art img { position: relative; z-index: 1; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; transition: transform .7s cubic-bezier(.2,.8,.2,1); }
 .department-showcase-card.is-center:hover .department-showcase-art img { transform: scale(1.08); }
 .department-showcase-caption { position: absolute; right: 22px; bottom: 73px; left: 22px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .department-showcase-caption strong { color: var(--department-card-ink); font-family: Georgia, "Times New Roman", serif; font-size: clamp(22px, 2.4vw, 30px); font-weight: 500; letter-spacing: -.035em; }
@@ -328,7 +332,7 @@ img { display: block; max-width: 100%; }
 .footer-wordmark .brand-logo-type > small { color: #e3c18f; }
 .footer-brand > p, .footer-contact > p { max-width: 290px; margin: 15px 0 0; color: rgba(247, 240, 232, .68); font-size: 10px; line-height: 1.8; }
 .footer-brand-cta, .footer-contact-action { display: inline-flex; min-height: 35px; align-items: center; gap: 8px; margin-top: 17px; border: 1px solid rgba(231, 195, 223, .28); border-radius: 999px; padding: 0 12px; background: rgba(255,255,255,.055); color: #f1d8ee; font-size: 9px; font-weight: 650; text-decoration: none; transition: color .18s ease, background .18s ease, border-color .18s ease, box-shadow .18s ease; }
-.footer-brand-cta:hover, .footer-contact-action:hover { transform: none !important; border-color: rgba(232, 193, 225, .62); background: rgba(255,255,255,.12); color: #fff; box-shadow: 0 7px 18px rgba(9, 3, 14, .2); }
+.footer-brand-cta:hover, .footer-contact-action:hover { border-color: rgba(232, 193, 225, .62); background: rgba(255,255,255,.12); color: #fff; box-shadow: 0 7px 18px rgba(9, 3, 14, .2); }
 .footer-brand-cta svg, .footer-contact-action svg { transition: transform .2s ease; }
 .footer-brand-cta:hover svg, .footer-contact-action:hover svg { transform: perspective(350px) translate3d(2px, -2px, 5px) rotateY(-12deg); }
 .footer-links { display: flex; flex-direction: column; align-items: flex-start; gap: 11px; }
@@ -338,7 +342,7 @@ img { display: block; max-width: 100%; }
 .footer-links a:hover::after { transform: scaleX(1); }
 .footer-department-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 9px; }
 .footer-department-link { display: flex; min-width: 0; min-height: 31px; align-items: center; justify-content: space-between; gap: 5px; border: 1px solid rgba(238, 219, 238, .09); border-radius: 8px; padding: 5px 8px; background: rgba(255,255,255,.035); color: rgba(250, 243, 250, .84); font-size: 8px; line-height: 1.35; text-decoration: none; transition: background .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease; }
-.footer-department-link:hover { transform: none !important; border-color: rgba(222, 169, 214, .42); background: rgba(255,255,255,.1); color: #fff; box-shadow: 0 5px 13px rgba(12, 4, 17, .18), inset 0 1px 0 rgba(255,255,255,.12); }
+.footer-department-link:hover { transform: perspective(700px) translateY(-2px) rotateX(1deg); border-color: rgba(222, 169, 214, .42); background: rgba(255,255,255,.1); color: #fff; box-shadow: 0 5px 13px rgba(12, 4, 17, .18), inset 0 1px 0 rgba(255,255,255,.12); }
 .footer-department-link span { min-width: 0; transform-style: preserve-3d; transition: transform .18s ease; }
 .footer-department-link:hover span { transform: perspective(350px) translateZ(3px); }
 .footer-department-link svg { flex: 0 0 auto; color: #e3c18f; transform-style: preserve-3d; transition: transform .18s ease; }
@@ -3457,10 +3461,24 @@ body { background: var(--paper); }
 :where(button, [role="button"], .primary-button, .secondary-button, .buy-button, .small-action, .text-button, .footer-contact-action, .footer-brand-cta, .contact-order-note > a) {
   transform-style: preserve-3d;
 }
+:where(a) {
+  transform-style: preserve-3d;
+  transition: transform .18s cubic-bezier(.2,.8,.2,1);
+}
+:where(a):hover:not(.department-showcase-card):not(.department-category-card),
+:where(a):focus-visible:not(.department-showcase-card):not(.department-category-card) {
+  transform: perspective(850px) translateY(-1px) rotateX(.6deg);
+}
+:where(a):active:not(.department-showcase-card):not(.department-category-card) {
+  transform: perspective(850px) translateY(1px) scale(.99);
+}
 button {
   transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s ease;
 }
 button:not(:disabled):hover,
+:where(a):hover:not(.department-showcase-card):not(.department-category-card),
+:where(a):focus-visible:not(.department-showcase-card):not(.department-category-card),
+:where(a):active:not(.department-showcase-card):not(.department-category-card),
 [role="button"]:not([aria-disabled="true"]):hover,
 .primary-button:hover,
 .secondary-button:hover,
@@ -5116,43 +5134,6 @@ button:focus-visible,
   .order-invoice-review-links a { transition: none; }
 }
 
-/* Keep hover targets stationary so their hit areas cannot flicker out from under the pointer. */
-#root :where(a):hover:not(.department-showcase-card):not(.department-category-card),
-#root :where(button, [role="button"]):hover,
-#root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):hover,
-#root select:hover,
-#root textarea:hover,
-#root :where(
-  .admin-panel,
-  .auth-card,
-  .cart-item,
-  .cart-summary,
-  .checkout-form,
-  .contact-empty,
-  .contact-option,
-  .delivery-form-section,
-  .department-selected-collection,
-  .department-section-heading,
-  .department-showcase-heading,
-  .department-hero-ribbon,
-  .order-card,
-  .order-invoice,
-  .order-summary,
-  .product-card,
-  .product-coupon-offer,
-  .product-information-card,
-  .product-sale-settings,
-  .profile-settings-card,
-  .review-card,
-  .sales-summary article,
-  .shop-heading-broadcast,
-  .stat-card,
-  .supplier-purchase-form,
-  .user-editor
-):hover {
-  transform: none !important;
-}
-
 #root .department-showcase-heading,
 #root .department-section-heading {
   position: relative;
@@ -5804,14 +5785,12 @@ button:focus-visible,
   justify-content: center;
   border-radius: 7px;
   padding: 6px 10px;
-  transition: color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .18s ease;
+  transition: transform .18s cubic-bezier(.2,.8,.2,1), color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .18s ease;
 }
 .admin-main .small-action {
-  transform: none !important;
-  transition: color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .18s ease;
+  transition: transform .18s cubic-bezier(.2,.8,.2,1), color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .18s ease;
 }
 .admin-main .small-action:hover:not(:disabled) {
-  transform: none !important;
   border-color: #d7a2d4;
   background: #fbf0f8;
   color: #8947a6;
@@ -5926,7 +5905,7 @@ button:focus-visible,
   transition-delay: 0s;
 }
 .dashboard-lower-panels .panel-heading .dashboard-view-all:hover {
-  transform: none !important;
+  transform: perspective(700px) translateY(-2px) rotateX(1deg);
   border-color: #d98bc3;
   background: linear-gradient(110deg, #f8e6f3, #f0e9fb);
   color: #8348ae;
@@ -6049,9 +6028,9 @@ button:focus-visible,
 .customer-care-form-message { margin: 12px 0 0; border-radius: 8px; padding: 10px 12px; font-size: 8px; line-height: 1.6; animation: complaint-details-open .24s ease both; }
 .customer-care-form-message.error { border: 1px solid rgba(242, 154, 179, .3); background: rgba(138, 40, 73, .2); color: #ffd2dc; }
 .customer-care-form-message.success { border: 1px solid rgba(145, 224, 180, .27); background: rgba(34, 117, 81, .2); color: #d3ffe4; }
-.customer-care-submit { position: relative; display: flex; width: 100%; min-height: 41px; align-items: center; justify-content: center; gap: 9px; overflow: hidden; margin-top: 15px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; padding: 0 18px; background: linear-gradient(105deg, #6655f4 0%, #a047e2 52%, #df3fae 100%); color: #fff; box-shadow: 0 9px 22px rgba(109, 57, 204, .25), inset 0 1px 0 rgba(255,255,255,.28); font: inherit; font-size: 9px; font-weight: 750; letter-spacing: .025em; cursor: pointer; transition: filter .18s ease, box-shadow .18s ease; }
+.customer-care-submit { position: relative; display: flex; width: 100%; min-height: 41px; align-items: center; justify-content: center; gap: 9px; overflow: hidden; margin-top: 15px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; padding: 0 18px; background: linear-gradient(105deg, #6655f4 0%, #a047e2 52%, #df3fae 100%); color: #fff; box-shadow: 0 9px 22px rgba(109, 57, 204, .25), inset 0 1px 0 rgba(255,255,255,.28); font: inherit; font-size: 9px; font-weight: 750; letter-spacing: .025em; cursor: pointer; transition: transform .18s cubic-bezier(.2,.8,.2,1), filter .18s ease, box-shadow .18s ease; }
 .customer-care-submit::before { position: absolute; top: -30%; bottom: -30%; left: -45%; width: 30%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.42), transparent); content: ""; pointer-events: none; transform: skewX(-20deg); transition: left .38s cubic-bezier(.2,.8,.2,1); }
-.customer-care-submit:hover:not(:disabled) { transform: none !important; filter: saturate(1.12) brightness(1.06); box-shadow: 0 12px 27px rgba(109, 57, 204, .36), inset 0 1px 0 rgba(255,255,255,.34); }
+.customer-care-submit:hover:not(:disabled) { transform: perspective(700px) translateY(-2px) rotateX(1deg); filter: saturate(1.12) brightness(1.06); box-shadow: 0 12px 27px rgba(109, 57, 204, .36), inset 0 1px 0 rgba(255,255,255,.34); }
 .customer-care-submit:hover:not(:disabled)::before { left: 120%; }
 .customer-care-submit svg { position: relative; z-index: 1; transition: transform .18s ease; }
 .customer-care-submit:hover:not(:disabled) svg { transform: perspective(350px) translate3d(2px, -1px, 6px) rotateY(-13deg); }
@@ -6145,7 +6124,7 @@ button:focus-visible,
 .complaint-reply-form textarea { width: 100%; min-height: 72px; border: 1px solid #e2dce8; border-radius: 9px; padding: 10px 12px; background: #fff; color: #47404d; font: inherit; font-size: 10px; line-height: 1.6; resize: vertical; }
 .complaint-reply-form textarea:focus { border-color: #b78bc1; outline: 3px solid rgba(173, 125, 185, .14); }
 .complaint-reply-form .small-action { min-height: 34px; justify-self: start; border-color: #dfcde7; background: #f9f2fb; color: #854d91; }
-.complaint-reply-form .small-action:hover:not(:disabled) { transform: none !important; border-color: #c99bd5; background: #f2e7f6; color: #693d78; }
+.complaint-reply-form .small-action:hover:not(:disabled) { transform: perspective(700px) translateY(-2px) rotateX(1deg); border-color: #c99bd5; background: #f2e7f6; color: #693d78; }
 .complaint-reply-form .small-action svg { transition: transform .16s ease; }
 .complaint-reply-form .small-action:hover:not(:disabled) svg { transform: perspective(350px) translateZ(5px) rotateY(-15deg); }
 @keyframes complaint-card-arrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }

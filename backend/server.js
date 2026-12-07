@@ -137,6 +137,7 @@ const initializeStore = async () => {
 };
 
 let initializationPromise;
+let databaseConnectionPromise;
 let lastExpiredOrderCheck = 0;
 let expiredOrderCheckPromise;
 
@@ -161,7 +162,7 @@ const ensureStoreInitialized = async () => {
         throw new Error('Set JWT_SECRET to a random secret of at least 32 characters in the deployment environment.');
       }
 
-      await connectDatabase();
+      await ensureDatabaseConnected();
       await initializeStore();
       await releaseExpiredSafepayOrders();
       lastExpiredOrderCheck = Date.now();
@@ -175,9 +176,30 @@ const ensureStoreInitialized = async () => {
   if (process.env.VERCEL) await releaseExpiredOrdersIfDue();
 };
 
+const ensureDatabaseConnected = async () => {
+  if (mongoose.connection.readyState === 1) return;
+  if (mongoose.connection.readyState === 0) databaseConnectionPromise = undefined;
+
+  if (!databaseConnectionPromise) {
+    databaseConnectionPromise = connectDatabase().catch((error) => {
+      databaseConnectionPromise = undefined;
+      throw error;
+    });
+  }
+  await databaseConnectionPromise;
+};
+
 app.use(async (_req, _res, next) => {
+  const isPublicRead = _req.method === 'GET'
+    && (_req.path === '/api/health' || _req.path === '/api/products/categories');
+  if (isPublicRead) return next();
+
   try {
-    await ensureStoreInitialized();
+    if (_req.method === 'GET' && _req.path === '/api/settings/contact') {
+      await ensureDatabaseConnected();
+    } else {
+      await ensureStoreInitialized();
+    }
     next();
   } catch (error) {
     next(error);
