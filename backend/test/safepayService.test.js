@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createSafepayCheckoutSession,
+  getSafepayCheckoutErrorMessage,
   getSafepayPublicConfig,
   toSafepayMinorUnits,
   verifySafepayWebhookSignature,
@@ -16,6 +17,21 @@ test('rejects invalid Safepay checkout totals', () => {
   assert.throws(() => toSafepayMinorUnits(0), /positive, valid order total/);
   assert.throws(() => toSafepayMinorUnits(Number.NaN), /positive, valid order total/);
   assert.throws(() => toSafepayMinorUnits(Number.MAX_VALUE), /too large for Safepay/);
+});
+
+test('explains Safepay credential and invalid-request failures without exposing provider details', () => {
+  assert.match(
+    getSafepayCheckoutErrorMessage({ type: 'SafepayAuthenticationError', status: 401 }),
+    /API key and secret match the selected environment/,
+  );
+  assert.match(
+    getSafepayCheckoutErrorMessage({ type: 'SafepayInvalidRequestError', status: 400 }),
+    /merchant account supports PKR card payments/,
+  );
+  assert.doesNotMatch(
+    getSafepayCheckoutErrorMessage({ message: 'provider response with secret details' }),
+    /provider response|secret details/,
+  );
 });
 
 test('exposes Safepay readiness without exposing credentials', () => {

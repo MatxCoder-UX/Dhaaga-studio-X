@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getEmailErrorMessage, isReservedExampleEmailAddress, renderOrderInvoiceEmail } from '../services/emailService.js'
+import {
+  getEmailErrorMessage,
+  isReservedExampleEmailAddress,
+  normalizeSmtpPassword,
+  renderOrderInvoiceEmail,
+} from '../services/emailService.js'
 
 const sampleOrder = {
   orderNumber: 'DS-TEST-1234',
@@ -42,6 +47,11 @@ test('describes SMTP connection failures with configuration guidance', () => {
 
 test('describes rejected sender and recipient addresses', () => {
   assert.match(getEmailErrorMessage({ responseCode: 550 }), /rejected the sender or recipient/)
+})
+
+test('removes Gmail app-password spacing without changing other SMTP passwords', () => {
+  assert.equal(normalizeSmtpPassword(' abcd efgh ijkl mnop ', 'smtp.gmail.com'), 'abcdefghijklmnop')
+  assert.equal(normalizeSmtpPassword(' custom password ', 'mail.example.com'), 'custom password')
 })
 
 test('recognizes reserved example and test email domains', () => {

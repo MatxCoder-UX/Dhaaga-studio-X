@@ -4,6 +4,13 @@ export const isEmailConfigured = () => Boolean(
   process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim(),
 );
 
+export const normalizeSmtpPassword = (password, host) => {
+  const trimmedPassword = password.trim();
+  return host.trim().toLowerCase() === 'smtp.gmail.com'
+    ? trimmedPassword.replace(/\s+/g, '')
+    : trimmedPassword;
+};
+
 export const isReservedExampleEmailAddress = (email) => {
   const domain = typeof email === 'string' ? email.trim().toLowerCase().split('@').pop() : ''
   return ['example.com', 'example.org', 'example.net', 'test', 'invalid', 'localhost']
@@ -56,8 +63,9 @@ const createTransporter = () => {
   const secure = process.env.SMTP_SECURE
     ? process.env.SMTP_SECURE.toLowerCase() === 'true'
     : port === 465;
+  const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
   transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    host,
     port,
     secure,
     pool: true,
@@ -68,7 +76,7 @@ const createTransporter = () => {
     socketTimeout: 30000,
     auth: {
       user: process.env.SMTP_USER.trim(),
-      pass: process.env.SMTP_PASS.trim(),
+      pass: normalizeSmtpPassword(process.env.SMTP_PASS, host),
     },
   })
   return transporter

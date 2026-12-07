@@ -11,6 +11,7 @@ import { createOrderEmailActionToken, verifyOrderEmailActionToken } from '../ser
 import { getProductPrice } from '../services/productPricing.js';
 import {
   createSafepayCheckoutSession,
+  getSafepayCheckoutErrorMessage,
   getSafepayClient,
   isSafepayConfigured,
   toSafepayMinorUnits,
@@ -231,6 +232,7 @@ export const placeOrder = async (req, res, next) => {
   const reservedItems = [];
   let safepayRequested = false;
   let createdOrder = null;
+  let safepayCheckoutError = null;
 
   try {
     const body = req.body || {};
@@ -380,7 +382,14 @@ export const placeOrder = async (req, res, next) => {
     }
 
     if (safepayRequested) {
-      const { trackerId, checkoutUrl } = await createSafepayCheckoutSession({ order });
+      let checkoutSession;
+      try {
+        checkoutSession = await createSafepayCheckoutSession({ order });
+      } catch (error) {
+        safepayCheckoutError = error;
+        throw error;
+      }
+      const { trackerId, checkoutUrl } = checkoutSession;
       const updatedOrder = await Order.findOneAndUpdate(
         { _id: order._id, paymentMethod: 'safepay', paymentStatus: 'pending' },
         {
@@ -433,6 +442,16 @@ export const placeOrder = async (req, res, next) => {
       } catch (rollbackError) {
         console.error('Unable to restore reserved product stock:', rollbackError);
       }
+    }
+    if (safepayCheckoutError) {
+      console.error('Safepay checkout session could not be created:', {
+        type: safepayCheckoutError.type || safepayCheckoutError.name || 'UnknownError',
+        status: safepayCheckoutError.status || null,
+        code: safepayCheckoutError.code || null,
+      });
+      return res.status(safepayCheckoutError.code === 'SAFEPAY_NOT_CONFIGURED' ? 503 : 502).json({
+        message: getSafepayCheckoutErrorMessage(safepayCheckoutError),
+      });
     }
     return next(error);
   }

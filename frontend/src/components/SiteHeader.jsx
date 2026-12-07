@@ -166,7 +166,7 @@ const SiteHeader = () => {
         </div>
       </div>
       <Link to="/#shop" onClick={closeMenus}>Shop</Link>
-      <Link to="/#contact" onClick={closeMenus}>Customer care</Link>
+      <Link to="/contact" onClick={closeMenus}>Customer care</Link>
       <NavLink to="/contact" onClick={closeMenus}>Contact</NavLink>
     </>
   )

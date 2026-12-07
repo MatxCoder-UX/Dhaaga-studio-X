@@ -23,6 +23,19 @@ export const getSafepayPublicConfig = () => {
 
 export const isSafepayConfigured = () => getSafepayPublicConfig().enabled;
 
+export const getSafepayCheckoutErrorMessage = (error) => {
+  if (error?.code === 'SAFEPAY_NOT_CONFIGURED') {
+    return 'Safepay card checkout is not configured. Choose another payment method or contact the store.';
+  }
+  if (error?.type === 'SafepayAuthenticationError' || error?.status === 401) {
+    return 'Safepay could not authenticate this checkout. Verify that the API key and secret match the selected environment.';
+  }
+  if (error?.type === 'SafepayInvalidRequestError' || error?.status === 400) {
+    return 'Safepay rejected this checkout request. Verify the merchant account supports PKR card payments.';
+  }
+  return 'Safepay could not start card checkout. Please try again or choose another payment method.';
+};
+
 export const getSafepayClient = () => {
   const secretKey = process.env.SAFEPAY_SECRET_KEY?.trim();
   const environment = getEnvironment();

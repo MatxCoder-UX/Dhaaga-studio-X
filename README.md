@@ -26,7 +26,8 @@ A Pakistani fashion storefront for everyday clothing, shoes and accessories, bui
 3. Optionally set `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` of at least 12 characters. A matching administrator account is created if it does not already exist.
 4. To test card checkout, create a Safepay sandbox account and add its public API key, private API secret, and webhook secret to `backend/.env` as `SAFEPAY_API_KEY`, `SAFEPAY_SECRET_KEY`, and `SAFEPAY_WEBHOOK_SECRET`. Set `SAFEPAY_ENV=sandbox`. Keep all three keys private.
 5. In the Safepay sandbox dashboard, add an HTTPS webhook endpoint at `https://your-api-host/api/payments/safepay/webhook` and subscribe to `payment.succeeded`. Use the endpoint's sandbox shared secret for `SAFEPAY_WEBHOOK_SECRET`. Use Safepay's documented sandbox card values to test; sandbox payments do not move real funds.
-6. In `Ecommerce\backend`, run `npm run dev`.
+6. For Gmail notifications, set `SMTP_USER` to the sending Gmail address and `SMTP_PASS` to a Google App Password (not the account password). Spaces in a copied Gmail App Password are normalized automatically. For Vercel, update these variables on the backend project and redeploy; keep them private.
+7. In `Ecommerce\backend`, run `npm run dev`.
 
 The checkout sends the customer to Safepay's hosted card page; the store never receives card details. Order totals are calculated by the backend and charged in PKR. Stock is reserved for up to one hour while payment is pending, then released if the tracker expires or the scheduled expiry check runs. Safepay webhooks are signature-verified before an order is marked paid.
 

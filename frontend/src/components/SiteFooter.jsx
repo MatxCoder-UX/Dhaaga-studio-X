@@ -66,7 +66,7 @@ const SiteFooter = () => {
         <nav className="footer-links" aria-label="Explore">
           <span className="footer-label">Explore</span>
           <Link to="/">Shop all</Link>
-          <a href="/#contact">Customer care</a>
+          <Link to="/contact">Customer care</Link>
           <Link to="/contact">Contact</Link>
           <Link to="/orders">Your orders</Link>
         </nav>
