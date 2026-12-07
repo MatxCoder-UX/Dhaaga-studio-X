@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  assertRecipientAccepted,
   getEmailErrorMessage,
   isReservedExampleEmailAddress,
   normalizeSmtpPassword,
@@ -58,6 +59,17 @@ test('recognizes reserved example and test email domains', () => {
   assert.equal(isReservedExampleEmailAddress('admin@example.com'), true)
   assert.equal(isReservedExampleEmailAddress('shop@mail.example.org'), true)
   assert.equal(isReservedExampleEmailAddress('customer@gmail.com'), false)
+})
+
+test('requires SMTP to accept the verification email recipient', () => {
+  assert.doesNotThrow(() => assertRecipientAccepted(
+    { accepted: ['Customer@Example.com'] },
+    'customer@example.com',
+  ))
+  assert.throws(
+    () => assertRecipientAccepted({ accepted: [], rejected: ['customer@example.com'] }, 'customer@example.com'),
+    { code: 'EENVELOPE' },
+  )
 })
 
 test('does not expose raw SMTP error messages', () => {

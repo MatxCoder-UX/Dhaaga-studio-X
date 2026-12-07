@@ -37,6 +37,19 @@ export const getEmailErrorMessage = (error) => {
   return 'Email delivery failed. Check the SMTP configuration and backend logs.'
 }
 
+export const assertRecipientAccepted = (info, recipient) => {
+  const normalizedRecipient = recipient.trim().toLowerCase()
+  const wasAccepted = Array.isArray(info?.accepted) && info.accepted.some((entry) => {
+    const address = typeof entry === 'string' ? entry : entry?.address
+    return typeof address === 'string' && address.trim().toLowerCase() === normalizedRecipient
+  })
+  if (wasAccepted) return
+
+  const error = new Error('SMTP server did not accept the recipient.')
+  error.code = 'EENVELOPE'
+  throw error
+}
+
 export const logEmailError = (context, error) => {
   console.error(`${context}:`, {
     code: error?.code || 'UNKNOWN',
@@ -212,7 +225,7 @@ export const sendRegistrationEmail = async ({ email, name, code }) => {
   const safeName = escapeHtml(name);
   const safeCode = escapeHtml(code)
 
-  await transporter.sendMail({
+  const info = await transporter.sendMail({
     from: getMailFrom(),
     to: email,
     subject: 'Your Dhaaga Studio verification code',
@@ -222,6 +235,7 @@ export const sendRegistrationEmail = async ({ email, name, code }) => {
       content: `<tr><td style="padding:32px 30px 34px"><p style="margin:0;color:#a1784e;font-size:10px;font-weight:bold;letter-spacing:2px">ACCOUNT SECURITY</p><h1 style="margin:13px 0 9px;color:#30392f;font-family:Georgia,'Times New Roman',serif;font-size:27px;font-weight:400;line-height:1.25">Verify your email</h1><p style="margin:0;color:#6e7167;font-size:14px;line-height:1.7">Hello ${safeName}, enter this code to finish creating your Dhaaga Studio account.</p><table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#f1f2eb" style="margin-top:24px;background:#f1f2eb;border:1px solid #e4e7dc"><tr><td align="center" style="padding:20px 12px"><p style="margin:0 0 8px;color:#69715f;font-size:9px;font-weight:bold;letter-spacing:2px">YOUR VERIFICATION CODE</p><p style="margin:0;color:#374535;font-size:30px;font-weight:bold;letter-spacing:8px">${safeCode}</p></td></tr></table><p style="margin:19px 0 0;color:#85867d;font-size:12px;line-height:1.7">This code expires in 1 minute. If you did not request it, you can safely ignore this email.</p></td></tr>`,
     }),
   });
+  assertRecipientAccepted(info, email)
 };
 
 const formatOrderPrice = (amount) =>
