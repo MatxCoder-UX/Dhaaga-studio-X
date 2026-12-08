@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   AlertTriangle,
   AtSign,
+  BadgePercent,
   ClipboardList,
   Contact,
   CalendarDays,
@@ -23,6 +24,7 @@ import {
   Plus,
   ReceiptText,
   Search,
+  ShieldCheck,
   ShoppingBag,
   Send,
   Star,
@@ -42,7 +44,7 @@ import ImageCropUploader from '../components/ImageCropUploader'
 import useAuth from '../context/useAuth'
 import { apiRequest, formatPrice, getProductCategories, resolveMediaUrl } from '../lib/api'
 import { getWhatsAppUrl } from '../lib/contact'
-import { formatSaleCountdown, useSaleClock } from '../lib/sales'
+import { formatSaleCountdown, getSaleStatus, useSaleClock } from '../lib/sales'
 
 const emptyProduct = {
   name: '',
@@ -139,6 +141,32 @@ const pakistanDateValue = (date = new Date()) => {
   const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
   return `${values.year}-${values.month}-${values.day}`
 }
+const pakistanDateTimeValue = (date = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+  return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`
+}
+const pakistanDateTimeToIso = (value) => new Date(`${value}:00+05:00`).toISOString()
+const createEmptySaleForm = () => {
+  const startsAt = new Date(Date.now() + 60000)
+  startsAt.setSeconds(0, 0)
+  return {
+    productId: '',
+    productSearch: '',
+    productSearchOpen: false,
+    discountPercent: '',
+    startsAt: pakistanDateTimeValue(startsAt),
+    endsAt: pakistanDateTimeValue(new Date(startsAt.getTime() + 86400000)),
+  }
+}
 const emptyPurchaseForm = () => ({
   supplierName: '',
   supplierPhone: '',
@@ -220,6 +248,12 @@ const AdminDashboard = () => {
   const [couponProductSearch, setCouponProductSearch] = useState('')
   const [couponLoading, setCouponLoading] = useState(false)
   const [couponSaving, setCouponSaving] = useState(false)
+  const [productSales, setProductSales] = useState([])
+  const [saleForm, setSaleForm] = useState(createEmptySaleForm)
+  const [saleLoading, setSaleLoading] = useState(false)
+  const [saleSaving, setSaleSaving] = useState(false)
+  const [cookieConsentReport, setCookieConsentReport] = useState(null)
+  const [cookieConsentLoading, setCookieConsentLoading] = useState(false)
   const [overviewSales, setOverviewSales] = useState(null)
   const [overviewSalesLoading, setOverviewSalesLoading] = useState(true)
   const [dailySales, setDailySales] = useState(null)
@@ -270,6 +304,18 @@ const AdminDashboard = () => {
   const filteredCouponProducts = activeCouponProducts.filter((product) =>
     product.name.toLowerCase().includes(couponProductSearch.trim().toLowerCase()),
   )
+  const saleProductQuery = saleForm.productSearch.trim().toLowerCase()
+  const filteredSaleProducts = activeSupplierProducts.filter((product) => (
+    saleProductQuery
+      && `${product.name} ${product.brand || ''} ${product.category || ''} ${product.department || ''}`
+        .toLowerCase()
+        .includes(saleProductQuery)
+  )).slice(0, 8)
+  const selectedSaleProduct = products.find((product) => product._id === saleForm.productId)
+  const saleDiscountPercent = Number(saleForm.discountPercent)
+  const previewSalePrice = selectedSaleProduct
+    ? Math.round((selectedSaleProduct.price * (100 - saleDiscountPercent) / 100 + Number.EPSILON) * 100) / 100
+    : 0
 
   const toggleCouponProduct = (productId) => {
     setCouponForm((current) => ({
@@ -412,6 +458,7 @@ const AdminDashboard = () => {
     overview: 'Overview',
     products: 'Products',
     sales: 'Daily sales',
+    productSales: 'Product sales',
     suppliers: 'Supplier purchases',
     orders: 'Orders',
     customers: 'Customers & activity',
@@ -419,6 +466,7 @@ const AdminDashboard = () => {
     complaints: 'Customer complaints',
     contact: 'Contact & payment details',
     coupons: 'Coupons',
+    cookieConsent: 'Cookie consent',
   })[activeSection], [activeSection])
 
   useEffect(() => {
@@ -468,6 +516,40 @@ const AdminDashboard = () => {
       })
       .finally(() => {
         if (active) setCouponLoading(false)
+      })
+    return () => { active = false }
+  }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'productSales') return undefined
+
+    let active = true
+    apiRequest('/sales/admin', { auth: true })
+      .then((saleData) => {
+        if (active) setProductSales(saleData)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setSaleLoading(false)
+      })
+    return () => { active = false }
+  }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'cookieConsent') return undefined
+
+    let active = true
+    apiRequest('/cookie-consent/admin', { auth: true })
+      .then((report) => {
+        if (active) setCookieConsentReport(report)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setCookieConsentLoading(false)
       })
     return () => { active = false }
   }, [activeSection])
@@ -870,6 +952,79 @@ const AdminDashboard = () => {
     }
   }
 
+  const selectSaleProduct = (product) => {
+    setSaleForm((current) => ({
+      ...current,
+      productId: product._id,
+      productSearch: product.name,
+      productSearchOpen: false,
+    }))
+  }
+
+  const saveProductSale = async (event) => {
+    event.preventDefault()
+    setSaleSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest('/sales/admin', {
+        method: 'POST',
+        auth: true,
+        body: {
+          productId: saleForm.productId,
+          discountPercent: Number(saleForm.discountPercent),
+          startsAt: pakistanDateTimeToIso(saleForm.startsAt),
+          endsAt: pakistanDateTimeToIso(saleForm.endsAt),
+        },
+      })
+      setProductSales((current) => [data.sale, ...current])
+      setProducts((current) => current.map((product) => (
+        product._id === data.sale.productId
+          ? {
+            ...product,
+            isHotSale: true,
+            saleDiscountPercent: data.sale.discountPercent,
+            saleStartsAt: data.sale.startsAt,
+            saleEndsAt: data.sale.endsAt,
+          }
+          : product
+      )))
+      setSaleForm(createEmptySaleForm())
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSaleSaving(false)
+    }
+  }
+
+  const endProductSale = async (sale) => {
+    const status = getSaleStatus(sale, saleNow)
+    const action = status === 'scheduled' ? 'cancel the scheduled sale for' : 'end the sale for'
+    if (!window.confirm(`Are you sure you want to ${action} "${sale.productName}"?`)) return
+
+    setIsWorking(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(`/sales/admin/${sale.productId}/${sale._id}/cancel`, {
+        method: 'PATCH',
+        auth: true,
+      })
+      setProductSales((current) => current.map((item) => (
+        item.productId === sale.productId && item._id === sale._id ? data.sale : item
+      )))
+      setProducts((current) => current.map((product) => (
+        product._id === sale.productId ? { ...product, ...data.productSale } : product
+      )))
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+
   const toggleCoupon = async (coupon) => {
     setIsWorking(true)
     setError('')
@@ -1015,6 +1170,8 @@ const AdminDashboard = () => {
     setContactLoading(section === 'contact')
     setCouponLoading(section === 'coupons')
     setSalesLoading(section === 'sales')
+    setSaleLoading(section === 'productSales')
+    setCookieConsentLoading(section === 'cookieConsent')
     setPurchaseLoading(section === 'suppliers')
     setComplaintLoading(section === 'complaints')
     setNotice('')
@@ -1036,8 +1193,10 @@ const AdminDashboard = () => {
     { key: 'overview', label: 'Overview', icon: LayoutDashboard },
     { key: 'products', label: 'Products', icon: Package },
     { key: 'sales', label: 'Daily sales', icon: CalendarDays },
+    { key: 'productSales', label: 'Product sales', icon: BadgePercent },
     { key: 'suppliers', label: 'Supplier purchases', icon: ReceiptText },
     { key: 'coupons', label: 'Coupons', icon: Tag },
+    { key: 'cookieConsent', label: 'Cookie consent', icon: ShieldCheck },
     { key: 'orders', label: 'Orders', icon: ClipboardList },
     { key: 'complaints', label: 'Complaints', icon: MessageCircle },
     { key: 'reviews', label: 'Customer reviews', icon: Star },
@@ -1049,8 +1208,8 @@ const AdminDashboard = () => {
   return (
     <div className="admin-shell">
       <AuthTransition mode="signout" active={signOutActive} />
-      {(submitting || isWorking || isSectionLoading || contactSaving || couponSaving) && (
-        <AppLoader label={isWorking ? 'Updating your store' : isSectionLoading ? 'Opening this section' : contactSaving ? 'Saving contact details' : couponSaving ? 'Saving coupon' : editor?._id ? 'Saving product changes' : 'Adding your product'} />
+      {(submitting || isWorking || isSectionLoading || contactSaving || couponSaving || saleSaving) && (
+        <AppLoader label={isWorking ? 'Updating your store' : isSectionLoading ? 'Opening this section' : contactSaving ? 'Saving contact details' : couponSaving ? 'Saving coupon' : saleSaving ? 'Saving product sale' : editor?._id ? 'Saving product changes' : 'Adding your product'} />
       )}
       <aside className="admin-sidebar">
         <div className="admin-sidebar-heading">
@@ -1362,6 +1521,172 @@ const AdminDashboard = () => {
                   </tr>)}
                   {supplierPurchases.length === 0 && <tr><td className="table-empty" colSpan="7">No supplier purchases recorded yet.</td></tr>}
                 </tbody></table></div>
+              )}
+            </section>
+          )}
+
+          {!loading && activeSection === 'productSales' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading">
+                <div><span className="eyebrow">Store promotions</span><h2>Schedule a product sale</h2></div>
+                <span className="panel-count">{productSales.length} sale records</span>
+              </div>
+              <form className="product-sale-admin-form" onSubmit={saveProductSale}>
+                <div className="sale-product-field">
+                  <label htmlFor="sale-product-search">Product</label>
+                  <div
+                    className="supplier-product-picker"
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget)) {
+                        setSaleForm((current) => ({ ...current, productSearchOpen: false }))
+                      }
+                    }}
+                  >
+                    <Search size={15} aria-hidden="true" />
+                    <input
+                      id="sale-product-search"
+                      type="search"
+                      required
+                      autoComplete="off"
+                      value={saleForm.productSearch}
+                      placeholder="Search products..."
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={saleForm.productSearchOpen}
+                      aria-controls={saleForm.productSearchOpen ? 'sale-product-results' : undefined}
+                      aria-required="true"
+                      aria-invalid={!saleForm.productId && Boolean(saleForm.productSearch)}
+                      onFocus={() => setSaleForm((current) => ({ ...current, productSearchOpen: true }))}
+                      onChange={(event) => setSaleForm((current) => ({
+                        ...current,
+                        productId: '',
+                        productSearch: event.target.value,
+                        productSearchOpen: true,
+                      }))}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          setSaleForm((current) => ({ ...current, productSearchOpen: false }))
+                        } else if (event.key === 'Enter' && filteredSaleProducts.length > 0) {
+                          event.preventDefault()
+                          selectSaleProduct(filteredSaleProducts[0])
+                        }
+                      }}
+                    />
+                    {saleForm.productSearchOpen && (
+                      <div className="supplier-product-results" id="sale-product-results" role="listbox" aria-label="Matching products">
+                        {!saleProductQuery ? (
+                          <p>Type a product name to search.</p>
+                        ) : filteredSaleProducts.length > 0 ? filteredSaleProducts.map((product) => {
+                          const existingSaleStatus = product.isHotSale
+                            ? getSaleStatus({
+                              startsAt: product.saleStartsAt || product.createdAt,
+                              endsAt: product.saleEndsAt,
+                            }, saleNow)
+                            : 'ended'
+                          const saleAlreadyScheduled = ['active', 'scheduled'].includes(existingSaleStatus)
+                          return (
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={product._id === saleForm.productId}
+                              disabled={saleAlreadyScheduled}
+                              key={product._id}
+                              onMouseDown={(event) => event.preventDefault()}
+                              onClick={() => selectSaleProduct(product)}
+                            >
+                              <span>{product.name}</span>
+                              <small>{product.category} · {formatPrice(product.price)}{saleAlreadyScheduled ? ` · ${existingSaleStatus} sale` : ''}</small>
+                            </button>
+                          )
+                        }) : <p>No matching products found.</p>}
+                      </div>
+                    )}
+                  </div>
+                  {!saleForm.productId && saleForm.productSearch && <small className="supplier-product-hint">Choose a product from the search results.</small>}
+                </div>
+                <label>Discount (%)<input type="number" min="1" max="100" step="1" required value={saleForm.discountPercent} onChange={(event) => setSaleForm({ ...saleForm, discountPercent: event.target.value })} /></label>
+                <label>Sale starts (PKT)<input type="datetime-local" required value={saleForm.startsAt} onChange={(event) => setSaleForm({ ...saleForm, startsAt: event.target.value })} /></label>
+                <label>Sale ends (PKT)<input type="datetime-local" required min={saleForm.startsAt || undefined} value={saleForm.endsAt} onChange={(event) => setSaleForm({ ...saleForm, endsAt: event.target.value })} /></label>
+                <button className="primary-button" type="submit" disabled={saleSaving || !saleForm.productId}><BadgePercent size={15} /> Schedule sale</button>
+              </form>
+              {selectedSaleProduct && Number.isInteger(saleDiscountPercent) && saleDiscountPercent >= 1 && saleDiscountPercent <= 100 && (
+                <p className="sale-schedule-price-preview product-sale-preview">
+                  <strong>{formatPrice(previewSalePrice)}</strong><del>{formatPrice(selectedSaleProduct.price)}</del><span>Customer price during this sale</span>
+                </p>
+              )}
+              <p className="contact-form-note product-sale-note">Sales are applied automatically on product pages and at checkout, then return to the regular price when the sale ends. All times use Pakistan Standard Time (PKT).</p>
+              {saleLoading ? <div className="contact-settings-loading"><AppLoader label="Loading product sale history" /></div> : (
+                <div className="admin-table-wrap">
+                  <table className="admin-table product-sale-history-table">
+                    <thead><tr><th>Product</th><th>Discount</th><th>Sale price</th><th>Sale schedule</th><th>Recorded</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody>
+                      {productSales.map((sale) => {
+                        const status = getSaleStatus(sale, saleNow)
+                        const salePrice = Math.round((sale.basePrice * (100 - sale.discountPercent) / 100 + Number.EPSILON) * 100) / 100
+                        const durationMilliseconds = Date.parse(sale.endsAt) - Date.parse(sale.startsAt)
+                        const duration = Number.isFinite(durationMilliseconds) && durationMilliseconds >= 0
+                          ? formatSaleCountdown(Math.ceil(durationMilliseconds / 1000))
+                          : 'Not available'
+                        return (
+                          <tr key={`${sale.productId}-${sale._id}`}>
+                            <td><strong>{sale.productName}</strong>{sale.legacy && <small className="table-subline">Existing product sale</small>}</td>
+                            <td>{sale.discountPercent}%</td>
+                            <td><strong>{formatPrice(salePrice)}</strong><small className="table-subline">Was {formatPrice(sale.basePrice)}</small></td>
+                            <td><small className="sale-history-datetime">Starts · {formatComplaintDate(sale.startsAt)}</small><small className="sale-history-datetime">Ends · {formatComplaintDate(sale.endsAt)}</small><small className="sale-history-datetime">Duration · {duration}</small></td>
+                            <td>{sale.createdAt ? formatComplaintDate(sale.createdAt) : 'Existing sale'}</td>
+                            <td><span className={`sale-status-pill sale-status-${status}`}>{status}</span></td>
+                            <td>{['active', 'scheduled'].includes(status) && <button type="button" className="small-action danger" onClick={() => endProductSale(sale)}>{status === 'scheduled' ? 'Cancel sale' : 'End sale'}</button>}</td>
+                          </tr>
+                        )
+                      })}
+                      {productSales.length === 0 && <tr><td className="table-empty" colSpan="7">No product sales recorded yet. Create a sale above to see its schedule and history here.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
+          {!loading && activeSection === 'cookieConsent' && (
+            <section className="admin-panel full-panel cookie-consent-admin">
+              <div className="panel-heading">
+                <div><span className="eyebrow">Privacy choices</span><h2>Cookie preference activity</h2></div>
+                <span className="panel-count">{cookieConsentReport?.total ?? 0} decisions</span>
+              </div>
+              <p className="cookie-consent-admin-note">
+                Counts represent pseudonymous browser choices, not verified individual people. A new choice replaces
+                the previous choice for that browser. Browser IDs are hashed before they are stored.
+              </p>
+              {cookieConsentLoading ? <div className="contact-settings-loading"><AppLoader label="Loading cookie preferences" /></div> : (
+                <>
+                  <div className="cookie-consent-summary">
+                    <article><span><Check size={16} /> Accepted</span><strong>{cookieConsentReport?.accepted ?? 0}</strong></article>
+                    <article><span><X size={16} /> Denied</span><strong>{cookieConsentReport?.denied ?? 0}</strong></article>
+                    <article><span><Users size={16} /> Total decisions</span><strong>{cookieConsentReport?.total ?? 0}</strong></article>
+                    <article><span><ShieldCheck size={16} /> Acceptance rate</span><strong>{cookieConsentReport?.acceptanceRate ?? 0}%</strong></article>
+                  </div>
+                  <div className="panel-heading cookie-consent-history-heading">
+                    <div><span className="eyebrow">Latest activity</span><h3>Recent choices</h3></div>
+                    {cookieConsentReport?.latestDecisionAt && <span className="cookie-consent-last-updated">Latest · {formatComplaintDate(cookieConsentReport.latestDecisionAt)}</span>}
+                  </div>
+                  <div className="admin-table-wrap">
+                    <table className="admin-table">
+                      <thead><tr><th>Choice</th><th>Policy version</th><th>Date & time</th></tr></thead>
+                      <tbody>
+                        {(cookieConsentReport?.recentChoices || []).map((choice) => (
+                          <tr key={`${choice._id}-${choice.decidedAt}`}>
+                            <td><span className={`cookie-choice-pill cookie-choice-${choice.choice}`}>{choice.choice === 'accepted' ? 'Accepted' : 'Denied'}</span></td>
+                            <td>{choice.policyVersion}</td>
+                            <td>{formatComplaintDate(choice.decidedAt)}</td>
+                          </tr>
+                        ))}
+                        {!cookieConsentReport?.recentChoices?.length && (
+                          <tr><td className="table-empty" colSpan="3">No cookie preferences have been recorded yet.</td></tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </section>
           )}

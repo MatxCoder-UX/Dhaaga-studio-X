@@ -93,6 +93,7 @@ const CartProvider = ({ children }) => {
       compareAtPrice: product.compareAtPrice,
       isHotSale: product.isHotSale,
       saleDiscountPercent: product.saleDiscountPercent,
+      saleStartsAt: product.saleStartsAt,
       saleEndsAt: product.saleEndsAt,
       stock: product.stock,
       features: product.features || [],

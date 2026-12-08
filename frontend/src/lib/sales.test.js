@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatSaleCountdown, getSalePrice, getSaleTimeRemaining, isSaleActive, isSaleScheduled } from './sales.js'
+import { formatSaleCountdown, getSalePrice, getSaleStatus, getSaleTimeRemaining, isSaleActive, isSaleScheduled } from './sales.js'
 
 const now = Date.parse('2026-11-19T12:00:00.000Z')
 
@@ -46,4 +46,16 @@ test('scheduled sale shows its countdown before activation and applies the disco
   assert.equal(isSaleScheduled(product, startsAt), false)
   assert.equal(isSaleActive(product, startsAt), true)
   assert.equal(getSalePrice(product, startsAt), 200)
+})
+
+test('sale history status updates with time and respects a cancellation', () => {
+  const sale = {
+    startsAt: new Date(now + 60_000).toISOString(),
+    endsAt: new Date(now + 120_000).toISOString(),
+  }
+
+  assert.equal(getSaleStatus(sale, now), 'scheduled')
+  assert.equal(getSaleStatus(sale, now + 60_000), 'active')
+  assert.equal(getSaleStatus(sale, now + 120_000), 'ended')
+  assert.equal(getSaleStatus({ ...sale, cancelledAt: new Date(now).toISOString() }, now), 'cancelled')
 })

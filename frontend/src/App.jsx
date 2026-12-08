@@ -22,6 +22,7 @@ const OrderEmailAction = lazy(() => import('./pages/OrderEmailAction'))
 const Orders = lazy(() => import('./pages/Orders'))
 const ProductDetail = lazy(() => import('./pages/ProductDetail'))
 const ProfileSettings = lazy(() => import('./pages/ProfileSettings'))
+const Terms = lazy(() => import('./pages/Terms'))
 
 const ScrollToTop = () => {
   const { pathname } = useLocation()
@@ -80,6 +81,7 @@ const App = () => (
               <Route path="/hot-sale" element={<CollectionPage featuredType="hot-sale" />} />
               <Route path="/most-recommended" element={<CollectionPage featuredType="most-recommended" />} />
               <Route path="/contact" element={<Contact />} />
+              <Route path="/terms" element={<Terms />} />
               <Route path="/favorites" element={<Favorites />} />
               <Route path="/cart" element={<Cart />} />
               <Route path="/login" element={<Login />} />

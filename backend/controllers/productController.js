@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import productDepartments from '../data/productDepartments.js';
+import { createProductSaleHistoryEntry, recordProductSaleChange } from '../services/productSales.js';
 
 const slugify = (value) => value
   .toLowerCase()
@@ -257,8 +258,15 @@ export const createProduct = async (req, res, next) => {
     const result = readProduct(req.body);
     if (result.error) return res.status(400).json({ message: result.error });
 
-    const product = await Product.create(result.value);
-    return res.status(201).json({ message: 'Product added successfully.', product });
+    const product = await Product.create({
+      ...result.value,
+      saleHistory: result.value.isHotSale
+        ? [createProductSaleHistoryEntry(result.value, result.value)]
+        : [],
+    });
+    const productResponse = product.toObject();
+    delete productResponse.saleHistory;
+    return res.status(201).json({ message: 'Product added successfully.', product: productResponse });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ message: 'A product with this name already exists.' });
     return next(error);
@@ -270,15 +278,18 @@ export const updateProduct = async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: 'Invalid product ID.' });
     }
-    const product = await Product.findById(req.params.id);
+    const product = await Product.findById(req.params.id).select('+saleHistory');
     if (!product) return res.status(404).json({ message: 'Product not found.' });
 
     const result = readProduct(req.body, product);
     if (result.error) return res.status(400).json({ message: result.error });
 
+    recordProductSaleChange(product, result.value, new Date());
     Object.assign(product, result.value);
     await product.save();
-    return res.status(200).json({ message: 'Product updated successfully.', product });
+    const productResponse = product.toObject();
+    delete productResponse.saleHistory;
+    return res.status(200).json({ message: 'Product updated successfully.', product: productResponse });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ message: 'A product with this name already exists.' });
     return next(error);

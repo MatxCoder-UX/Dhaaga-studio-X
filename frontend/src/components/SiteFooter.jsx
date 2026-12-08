@@ -68,7 +68,15 @@ const SiteFooter = () => {
           <Link to="/">Shop all</Link>
           <Link to="/contact">Customer care</Link>
           <Link to="/contact">Contact</Link>
+          <Link to="/terms">Terms & Conditions</Link>
           <Link to="/orders">Your orders</Link>
+          <button
+            className="footer-cookie-settings"
+            type="button"
+            onClick={() => window.dispatchEvent(new Event('dhaaga:open-cookie-settings'))}
+          >
+            Cookie settings
+          </button>
         </nav>
         <nav className="footer-departments" aria-label="Shop all departments">
           <span className="footer-label">All departments</span>

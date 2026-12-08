@@ -13,6 +13,8 @@ import paymentRoutes from './routes/paymentRoutes.js';
 import productRoutes from './routes/productRoutes.js';
 import settingsRoutes from './routes/settingsRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
+import saleRoutes from './routes/saleRoutes.js';
+import cookieConsentRoutes from './routes/cookieConsentRoutes.js';
 import seoRoutes from './routes/seoRoutes.js';
 import Product from './models/Product.js';
 import User from './models/User.js';
@@ -226,6 +228,8 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api/sales', saleRoutes);
+app.use('/api/cookie-consent', cookieConsentRoutes);
 app.use('/api/seo', seoRoutes);
 
 app.use((req, res) => {

@@ -32,6 +32,16 @@ export const getSalePrice = (product, now = Date.now()) => {
   return Math.round((product.price * (100 - discountPercent) / 100 + Number.EPSILON) * 100) / 100
 }
 
+export const getSaleStatus = (sale, now = Date.now()) => {
+  if (sale?.cancelledAt) return 'cancelled'
+  const startsAt = Date.parse(sale?.startsAt ?? sale?.saleStartsAt ?? '')
+  const endsAt = Date.parse(sale?.endsAt ?? sale?.saleEndsAt ?? '')
+  if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || endsAt <= startsAt || endsAt <= now) {
+    return 'ended'
+  }
+  return startsAt > now ? 'scheduled' : 'active'
+}
+
 export const getSaleTimeRemaining = (saleEndsAt, now = Date.now()) =>
   Math.max(0, Math.ceil((Date.parse(saleEndsAt || '') - now) / 1000))
 

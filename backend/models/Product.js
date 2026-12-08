@@ -10,6 +10,19 @@ const productColorSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const productSaleHistorySchema = new mongoose.Schema(
+  {
+    productName: { type: String, required: true, trim: true, maxlength: 140 },
+    basePrice: { type: Number, required: true, min: 0 },
+    discountPercent: { type: Number, required: true, min: 1, max: 100 },
+    startsAt: { type: Date, required: true },
+    endsAt: { type: Date, required: true },
+    createdAt: { type: Date, default: Date.now },
+    cancelledAt: { type: Date, default: null },
+  },
+  { _id: true, timestamps: false },
+);
+
 const productSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 140 },
@@ -37,6 +50,7 @@ const productSchema = new mongoose.Schema(
     saleDiscountPercent: { type: Number, default: 0, min: 0, max: 100 },
     saleStartsAt: { type: Date, default: null },
     saleEndsAt: { type: Date, default: null },
+    saleHistory: { type: [productSaleHistorySchema], default: [], select: false },
     stock: { type: Number, required: true, min: 0, default: 0 },
     rating: { type: Number, default: 4.8, min: 0, max: 5 },
     isActive: { type: Boolean, default: true },

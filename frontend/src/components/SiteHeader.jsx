@@ -171,6 +171,7 @@ const SiteHeader = () => {
       <Link to="/#shop" onClick={closeMenus}>Shop</Link>
       <Link to="/contact" onClick={closeMenus}>Customer care</Link>
       <NavLink to="/contact" onClick={closeMenus}>Contact</NavLink>
+      <Link to="/terms" onClick={closeMenus}>Terms & Conditions</Link>
     </>
   )
 
