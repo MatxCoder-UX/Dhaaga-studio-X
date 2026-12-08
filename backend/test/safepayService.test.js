@@ -40,17 +40,26 @@ test('exposes Safepay readiness without exposing credentials', () => {
     secretKey: process.env.SAFEPAY_SECRET_KEY,
     webhookSecret: process.env.SAFEPAY_WEBHOOK_SECRET,
     environment: process.env.SAFEPAY_ENV,
+    enabled: process.env.SAFEPAY_ENABLED,
   };
   try {
     process.env.SAFEPAY_API_KEY = 'sec_test_public';
     process.env.SAFEPAY_SECRET_KEY = 'secret_test_private';
     process.env.SAFEPAY_WEBHOOK_SECRET = 'webhook_test_secret';
     process.env.SAFEPAY_ENV = 'sandbox';
+    process.env.SAFEPAY_ENABLED = 'true';
     assert.deepEqual(getSafepayPublicConfig(), {
       enabled: true,
       environment: 'sandbox',
       currency: 'PKR',
     });
+    process.env.SAFEPAY_ENABLED = 'false';
+    assert.deepEqual(getSafepayPublicConfig(), {
+      enabled: false,
+      environment: 'sandbox',
+      currency: 'PKR',
+    });
+    process.env.SAFEPAY_ENABLED = 'true';
     process.env.SAFEPAY_WEBHOOK_SECRET = '';
     assert.deepEqual(getSafepayPublicConfig(), {
       enabled: false,
@@ -66,6 +75,8 @@ test('exposes Safepay readiness without exposing credentials', () => {
     else process.env.SAFEPAY_WEBHOOK_SECRET = previous.webhookSecret;
     if (previous.environment === undefined) delete process.env.SAFEPAY_ENV;
     else process.env.SAFEPAY_ENV = previous.environment;
+    if (previous.enabled === undefined) delete process.env.SAFEPAY_ENABLED;
+    else process.env.SAFEPAY_ENABLED = previous.enabled;
   }
 });
 
@@ -76,11 +87,13 @@ test('creates a guest hosted checkout for the server-calculated PKR total', asyn
     webhookSecret: process.env.SAFEPAY_WEBHOOK_SECRET,
     environment: process.env.SAFEPAY_ENV,
     clientUrl: process.env.CLIENT_URL,
+    enabled: process.env.SAFEPAY_ENABLED,
   };
   process.env.SAFEPAY_API_KEY = 'sec_test_public';
   process.env.SAFEPAY_SECRET_KEY = 'secret_test_private';
   process.env.SAFEPAY_WEBHOOK_SECRET = 'webhook_test_secret';
   process.env.SAFEPAY_ENV = 'sandbox';
+  process.env.SAFEPAY_ENABLED = 'true';
   process.env.CLIENT_URL = 'https://store.example';
   let sessionParams;
   let checkoutParams;
@@ -143,6 +156,8 @@ test('creates a guest hosted checkout for the server-calculated PKR total', asyn
     else process.env.SAFEPAY_ENV = previous.environment;
     if (previous.clientUrl === undefined) delete process.env.CLIENT_URL;
     else process.env.CLIENT_URL = previous.clientUrl;
+    if (previous.enabled === undefined) delete process.env.SAFEPAY_ENABLED;
+    else process.env.SAFEPAY_ENABLED = previous.enabled;
   }
 });
 

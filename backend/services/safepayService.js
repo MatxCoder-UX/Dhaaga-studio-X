@@ -9,13 +9,14 @@ const isSupportedEnvironment = (environment) => (
 
 export const getSafepayPublicConfig = () => {
   const environment = getEnvironment();
+  const enabled = process.env.SAFEPAY_ENABLED?.trim().toLowerCase() !== 'false';
   const credentialsPresent = Boolean(
     process.env.SAFEPAY_API_KEY?.trim()
     && process.env.SAFEPAY_SECRET_KEY?.trim()
     && process.env.SAFEPAY_WEBHOOK_SECRET?.trim(),
   );
   return {
-    enabled: credentialsPresent && isSupportedEnvironment(environment),
+    enabled: enabled && credentialsPresent && isSupportedEnvironment(environment),
     environment: isSupportedEnvironment(environment) ? environment : 'unavailable',
     currency: 'PKR',
   };
