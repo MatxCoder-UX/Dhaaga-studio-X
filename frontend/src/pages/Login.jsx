@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Mail, ShieldCheck } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
@@ -29,6 +29,7 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false)
   const [socialConfig, setSocialConfig] = useState({ google: true })
   const [signInActive, setSignInActive] = useState(false)
+  const registrationEmailNoticeRef = useRef(null)
   const redirect = searchParams.get('redirect') || '/'
   const formattedOtpTime = formatCountdown(resendCooldown)
   const formattedCallCooldown = formatCountdown(callCooldown)
@@ -69,6 +70,17 @@ const Login = () => {
     }, 1000)
     return () => window.clearTimeout(timerId)
   }, [callCooldown])
+
+  useEffect(() => {
+    if (!isRegistering || !otpSent || activeCodeChannel !== 'email') return undefined
+    const frameId = window.requestAnimationFrame(() => {
+      registrationEmailNoticeRef.current?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'center',
+      })
+    })
+    return () => window.cancelAnimationFrame(frameId)
+  }, [activeCodeChannel, isRegistering, otpSent])
 
   const submit = async (event) => {
     event.preventDefault()
@@ -179,7 +191,7 @@ const Login = () => {
           <h1>{isRegistering ? 'Make your style yours.' : 'Good to see you again.'}</h1>
           <p className="auth-intro">{isRegistering ? 'Create an account to place your order and keep track of every delivery.' : 'Sign in to continue to your order.'}</p>
           {isRegistering && otpSent && activeCodeChannel === 'email' && (
-            <div className="registration-email-notice" role="status" aria-live="polite">
+            <div ref={registrationEmailNoticeRef} className="registration-email-notice" role="status" aria-live="polite">
               <span className="registration-email-notice-icon" aria-hidden="true"><Mail size={19} /></span>
               <div>
                 <strong>Check your email</strong>
