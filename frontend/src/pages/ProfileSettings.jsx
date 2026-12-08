@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowLeft, Save, ShieldCheck, UserRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import FeedbackMessage from '../components/FeedbackMessage'
 import ImageCropUploader from '../components/ImageCropUploader'
 import StoreLayout from '../components/StoreLayout'
 import useAuth from '../context/useAuth'
@@ -57,8 +58,8 @@ const ProfileSettings = () => {
           <label className="profile-field">Full name<input required minLength={2} maxLength={100} autoComplete="name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
           <label className="profile-field">Username<input required minLength={3} maxLength={24} pattern="[A-Za-z0-9._]{3,24}" autoComplete="username" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value.toLowerCase() })} placeholder="e.g. dhaaga_fan" /><small>3–24 letters, numbers, dots, or underscores.</small></label>
           <div className="profile-readonly"><span>Email</span><strong>{user.email}</strong><small><ShieldCheck size={14} /> Email address is managed securely.</small></div>
-          {error && <p className="form-error" role="alert">{error}</p>}
-          {message && <p className="form-notice" role="status">{message}</p>}
+          {error && <FeedbackMessage message={error} onDismiss={() => setError('')} />}
+          {message && <FeedbackMessage message={message} onDismiss={() => setMessage('')} variant="success" />}
           <button className="primary-button profile-save-button" type="submit" disabled={isSaving}><Save size={16} /> {isSaving ? 'Saving…' : 'Save profile'}</button>
         </form>
       </main>

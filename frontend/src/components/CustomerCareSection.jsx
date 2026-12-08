@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { ArrowUpRight, AtSign, MessageCircle, Phone, Send } from 'lucide-react'
-import { apiRequest } from '../lib/api'
+import { apiRequest, getPublicContactSettings } from '../lib/api'
 import { getWhatsAppUrl } from '../lib/contact'
+import FeedbackMessage from './FeedbackMessage'
 
 const emptyComplaint = {
   name: '',
@@ -22,23 +23,16 @@ const CustomerCareSection = () => {
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
-    const controller = new AbortController()
-    apiRequest('/settings/contact', { signal: controller.signal })
-      .then(({ settings: contactSettings }) => setSettings(contactSettings))
-      .catch((requestError) => {
-        if (requestError.name !== 'AbortError') setSettingsError(requestError.message)
+    let active = true
+    getPublicContactSettings()
+      .then(({ settings: contactSettings }) => {
+        if (active) setSettings(contactSettings)
       })
-    return () => controller.abort()
+      .catch((requestError) => {
+        if (active) setSettingsError(requestError.message)
+      })
+    return () => { active = false }
   }, [])
-
-  useEffect(() => {
-      if (!error && !notice) return undefined
-      const timer = window.setTimeout(() => {
-        setError('')
-        setNotice('')
-      }, 2000)
-      return () => window.clearTimeout(timer)
-  }, [error, notice])
 
   const whatsappUrl = getWhatsAppUrl(settings?.whatsappNumber || '')
   const updateField = (event) => {
@@ -142,11 +136,11 @@ const CustomerCareSection = () => {
             <p className="customer-care-form-note">We&apos;ll email a confirmation to the address you provide.</p>
           </>
         )}
-        {error && <p className="customer-care-form-message error" role="alert">{error}</p>}
-        {notice && <p className="customer-care-form-message success" role="status">{notice}</p>}
+        {error && <FeedbackMessage message={error} onDismiss={() => setError('')} className="customer-care-form-message error" />}
+        {notice && <FeedbackMessage message={notice} onDismiss={() => setNotice('')} variant="success" className="customer-care-form-message success" />}
       </form>
     </section>
   )
 }
 
-export default CustomerCareSection
+export default memo(CustomerCareSection)

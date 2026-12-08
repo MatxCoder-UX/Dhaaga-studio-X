@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, PackageCheck } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
+import FeedbackMessage from '../components/FeedbackMessage'
 import { apiRequest } from '../lib/api'
 
 const actionDetails = {
@@ -26,6 +27,7 @@ const OrderEmailAction = () => {
   const details = actionDetails[action]
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [result, setResult] = useState('')
+  const [successNotice, setSuccessNotice] = useState('')
   const [error, setError] = useState('')
 
   const applyAction = async () => {
@@ -37,6 +39,7 @@ const OrderEmailAction = () => {
         body: { token },
       })
       setResult(data.message)
+      setSuccessNotice(data.message)
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -73,7 +76,8 @@ const OrderEmailAction = () => {
                   ? 'Confirm below to update the order status and send the matching customer email. Opening this link alone will not change the order.'
                   : 'Please open the latest order action link from the administrator email.'}
             </p>
-            {error && <p className="form-error" role="alert">{error}</p>}
+            {successNotice && <FeedbackMessage message={successNotice} onDismiss={() => setSuccessNotice('')} variant="success" />}
+            {error && <FeedbackMessage message={error} onDismiss={() => setError('')} />}
             {!result && details && token && (
               <button type="button" className="primary-button" disabled={isSubmitting} onClick={applyAction}>
                 {isSubmitting ? 'Updating order…' : details.button}

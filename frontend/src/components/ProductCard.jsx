@@ -6,6 +6,7 @@ import useWishlist from '../context/useWishlist'
 import { formatPrice, resolveMediaUrl } from '../lib/api'
 import { formatSaleCountdown, getSalePrice, getSaleTimeRemaining, isSaleActive, isSaleScheduled } from '../lib/sales'
 import BrandLogo from './BrandLogo'
+import FeedbackMessage from './FeedbackMessage'
 
 const ProductCard = ({
   product,
@@ -128,8 +129,8 @@ const ProductCard = ({
         </div>
         {activeSale && <span className="product-sale-timer"><Clock3 size={12} /> Ends in {formatSaleCountdown(getSaleTimeRemaining(product.saleEndsAt, now))}</span>}
         {scheduledSale && <span className="product-sale-timer sale-upcoming-timer"><Clock3 size={12} /> Starts in {formatSaleCountdown(getSaleTimeRemaining(product.saleStartsAt, now))}</span>}
-        {favoriteError && <span className="favorite-inline-error" role="alert">{favoriteError}</span>}
-        {cartMessage && <span className="cart-inline-message" role="status">{cartMessage}</span>}
+        {favoriteError && <FeedbackMessage message={favoriteError} onDismiss={() => setFavoriteError('')} className="favorite-inline-error" />}
+        {cartMessage && <FeedbackMessage message={cartMessage} onDismiss={() => setCartMessage('')} variant="success" className="cart-inline-message" />}
         {!showDetails && (
           <div className="product-quick-actions">
             <button

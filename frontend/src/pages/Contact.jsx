@@ -3,7 +3,7 @@ import { ArrowRight, ArrowUpRight, AtSign, Camera, MessageCircle, Phone, Shoppin
 import { Link } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
 import AppLoader from '../components/AppLoader'
-import { apiRequest } from '../lib/api'
+import { getPublicContactSettings } from '../lib/api'
 import { getWhatsAppUrl } from '../lib/contact'
 
 const emptySettings = {
@@ -20,16 +20,18 @@ const Contact = () => {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const controller = new AbortController()
-    apiRequest('/settings/contact', { signal: controller.signal })
-      .then(({ settings: contactSettings }) => setSettings({ ...emptySettings, ...contactSettings }))
+    let active = true
+    getPublicContactSettings()
+      .then(({ settings: contactSettings }) => {
+        if (active) setSettings({ ...emptySettings, ...contactSettings })
+      })
       .catch((requestError) => {
-        if (requestError.name !== 'AbortError') setError(requestError.message)
+        if (active) setError(requestError.message)
       })
       .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false)
+        if (active) setIsLoading(false)
       })
-    return () => controller.abort()
+    return () => { active = false }
   }, [])
 
   const whatsappLink = getWhatsAppUrl(settings.whatsappNumber)

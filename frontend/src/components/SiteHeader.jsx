@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, Heart, LogOut, Menu, Package, Search, Settings, ShieldCheck, ShoppingBag, UserRound, X } from 'lucide-react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import useAuth from '../context/useAuth'
 import { useCart } from '../context/useCart'
 import useWishlist from '../context/useWishlist'
-import { apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
+import { apiRequest, formatPrice, getProductCategories, resolveMediaUrl } from '../lib/api'
 import { getSalePrice, useSaleClock } from '../lib/sales'
 import AuthTransition from './AuthTransition'
 import BrandLogo from './BrandLogo'
+import FeedbackMessage from './FeedbackMessage'
 
 const SiteHeader = () => {
   const [search, setSearch] = useState('')
@@ -41,15 +42,17 @@ const SiteHeader = () => {
   }, [])
 
   useEffect(() => {
-    const controller = new AbortController()
-    apiRequest('/products/categories', { signal: controller.signal })
-      .then(setDepartments)
+    let active = true
+    getProductCategories()
+      .then((items) => {
+        if (active) setDepartments(items)
+      })
       .catch((requestError) => {
-        if (requestError.name !== 'AbortError') {
+        if (active) {
           console.error('Unable to load product departments:', requestError)
         }
       })
-    return () => controller.abort()
+    return () => { active = false }
   }, [])
 
   useEffect(() => {
@@ -214,7 +217,7 @@ const SiteHeader = () => {
                 <div className="header-search-results" id="header-search-results" role="status">
                   {!search.trim() && <p>Start typing to search products.</p>}
                   {searchLoading && search.trim() && <p>Searching products…</p>}
-                  {searchError && <p className="search-error">{searchError}</p>}
+                  {searchError && <FeedbackMessage message={searchError} onDismiss={() => setSearchError('')} className="search-error" />}
                   {!searchLoading && !searchError && search.trim() && searchResults.length === 0 && <p>No matching products found. Try another search.</p>}
                   {!searchLoading && !searchError && search.trim() && searchResults.map((product) => (
                     <Link
@@ -281,4 +284,4 @@ const SiteHeader = () => {
   )
 }
 
-export default SiteHeader
+export default memo(SiteHeader)

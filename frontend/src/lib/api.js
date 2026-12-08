@@ -39,6 +39,28 @@ export const getProducts = () => {
   return pendingProductsRequest
 }
 
+let pendingProductCategoriesRequest
+
+export const getProductCategories = () => {
+  if (!pendingProductCategoriesRequest) {
+    pendingProductCategoriesRequest = apiRequest('/products/categories').finally(() => {
+      pendingProductCategoriesRequest = null
+    })
+  }
+  return pendingProductCategoriesRequest
+}
+
+let pendingPublicContactSettingsRequest
+
+export const getPublicContactSettings = () => {
+  if (!pendingPublicContactSettingsRequest) {
+    pendingPublicContactSettingsRequest = apiRequest('/settings/contact').finally(() => {
+      pendingPublicContactSettingsRequest = null
+    })
+  }
+  return pendingPublicContactSettingsRequest
+}
+
 export const resolveMediaUrl = (url = '') => {
   if (!url || /^https?:\/\//i.test(url) || url.startsWith('data:')) return url
   const apiOrigin = API_URL.replace(/\/api\/?$/, '')

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Check, ChevronDown, Flame, Search, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { formatPrice, getProducts } from '../lib/api'
@@ -331,4 +331,4 @@ const ProductGrid = ({
   )
 }
 
-export default ProductGrid
+export default memo(ProductGrid)

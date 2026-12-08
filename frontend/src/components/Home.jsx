@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Leaf, PackageCheck, ShoppingBag, Sparkles } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import useAuth from '../context/useAuth'
-import { apiRequest } from '../lib/api'
+import { getProductCategories } from '../lib/api'
 import CustomerCareSection from './CustomerCareSection'
 import ProductGrid from './ProductGrid'
 import StoreLayout from './StoreLayout'
@@ -46,7 +46,7 @@ const heroSlides = [
   },
 ]
 
-const unsplashImageUrl = (image, width, height, quality = 75) => (
+const unsplashImageUrl = (image, width, height, quality = 65) => (
   `https://images.unsplash.com/${image}?auto=format&fit=crop&w=${width}${height ? `&h=${height}` : ''}&q=${quality}`
 )
 
@@ -116,7 +116,7 @@ const Home = () => {
 
   useEffect(() => {
     let active = true
-    apiRequest('/products/categories')
+    getProductCategories()
       .then((items) => {
         if (active) setDepartments(items)
       })
@@ -130,10 +130,10 @@ const Home = () => {
     setActiveSlide((slideIndex + heroSlides.length) % heroSlides.length)
   }
 
-  const handleBuyNow = (product) => {
+  const handleBuyNow = useCallback((product) => {
     const checkoutPath = `/checkout?product=${encodeURIComponent(product.slug)}`
     navigate(user ? checkoutPath : `/login?redirect=${encodeURIComponent(checkoutPath)}`)
-  }
+  }, [navigate, user])
 
   const moveDepartment = (direction) => {
     setActiveDepartment((current) => (
@@ -161,11 +161,11 @@ const Home = () => {
           <img
             key={activeHero.image}
             className="hero-background active"
-            src={unsplashImageUrl(activeHero.image, 960, undefined, 75)}
-            srcSet={[480, 768, 1200, 1600, 1920]
-              .map((width) => `${unsplashImageUrl(activeHero.image, width, undefined, 75)} ${width}w`)
+            src={unsplashImageUrl(activeHero.image, 960)}
+            srcSet={[480, 768, 1200, 1600]
+              .map((width) => `${unsplashImageUrl(activeHero.image, width)} ${width}w`)
               .join(', ')}
-            sizes="100vw"
+            sizes="(min-width: 1600px) 1600px, 100vw"
             loading="eager"
             fetchPriority="high"
             decoding="async"
@@ -305,8 +305,8 @@ const Home = () => {
                         <img
                           src={unsplashImageUrl(department.image, 320, 320, 75)}
                           alt=""
-                          loading="eager"
-                          fetchPriority={position === 'center' ? 'high' : 'auto'}
+                          loading="lazy"
+                          fetchPriority="low"
                           decoding="async"
                           onError={(event) => { event.currentTarget.style.display = 'none' }}
                         />

@@ -3,9 +3,10 @@ import { ArrowLeft, ArrowRight, Building2, Copy, CreditCard, LockKeyhole, Smartp
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
 import AppLoader from '../components/AppLoader'
+import FeedbackMessage from '../components/FeedbackMessage'
 import useAuth from '../context/useAuth'
 import { useCart } from '../context/useCart'
-import { apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
+import { apiRequest, formatPrice, getPublicContactSettings, resolveMediaUrl } from '../lib/api'
 import { getSalePrice, useSaleClock } from '../lib/sales'
 
 const EMPTY_PRODUCTS = []
@@ -137,7 +138,6 @@ const Checkout = () => {
     && !result.error
     && !isLoading
   const resultError = result.key === requestKey ? result.error : ''
-  const error = submitError || resultError || (!cartMode && !slug ? 'Choose a product before checkout.' : '')
   const applicableCoupons = availableCoupons.filter((coupon) => (
     !coupon.productIds?.length || lines.some(({ product }) => coupon.productIds.includes(product._id))
   ))
@@ -202,7 +202,7 @@ const Checkout = () => {
       .catch((requestError) => {
         if (active) setCouponError(requestError.message)
       })
-    apiRequest('/settings/contact')
+    getPublicContactSettings()
       .then(({ settings }) => {
         if (active) setPaymentSettings(settings)
       })
@@ -307,7 +307,8 @@ const Checkout = () => {
           <div className="empty-state"><h2>Your cart is empty.</h2><p>Add some pieces before checking out.</p><Link className="primary-button" to="/#shop">Explore the collection</Link></div>
         )}
         {isLoading && <div className="form-loading">Checking product availability…</div>}
-        {error && !isLoading && <p className="form-error" role="alert">{error}</p>}
+        {submitError && <FeedbackMessage message={submitError} onDismiss={() => setSubmitError('')} />}
+        {resultError && !isLoading && <p className="form-error" role="alert">{resultError}</p>}
         {!isLoading && lines.length > 0 && (
           <div className="checkout-layout">
             <form className="checkout-form" onSubmit={submitOrder}>
@@ -456,8 +457,8 @@ const Checkout = () => {
                     {couponApplying ? 'Checking…' : 'Apply'}
                   </button>
                 </div>
-                {couponError && <p className="coupon-entry-error" role="alert">{couponError}</p>}
-                {couponMessage && <p className="coupon-entry-success" role="status">{couponMessage}</p>}
+                {couponError && <FeedbackMessage message={couponError} onDismiss={() => setCouponError('')} className="coupon-entry-error" />}
+                {couponMessage && <FeedbackMessage message={couponMessage} onDismiss={() => setCouponMessage('')} variant="success" className="coupon-entry-success" />}
                 {applicableCoupons.length > 0 && (
                   <div className="coupon-suggestions">
                     {applicableCoupons.map((coupon) => (

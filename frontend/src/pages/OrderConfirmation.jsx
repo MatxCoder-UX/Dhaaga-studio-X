@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Mail, PackageCheck } from 'lucide-react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import OrderInvoice from '../components/OrderInvoice'
+import FeedbackMessage from '../components/FeedbackMessage'
 import StoreLayout from '../components/StoreLayout'
 import { apiRequest } from '../lib/api'
 
@@ -82,7 +83,12 @@ const OrderConfirmation = () => {
             >
               {paymentState && <p className="order-invoice-notice">Gateway status · {paymentState.replace(/_/g, ' ').toLowerCase()}</p>}
               {emailNotifications && (
-                <div className={`confirmation-email-notice ${emailNotifications.customerSent ? 'is-sent' : 'is-warning'}`} role="status" aria-live="polite">
+                <FeedbackMessage
+                  message={`${emailNotifications.customerSent}:${emailNotifications.customerRecipient || ''}:${emailNotifications.customerError || ''}`}
+                  onDismiss={() => setEmailNotifications(null)}
+                  variant={emailNotifications.customerSent ? 'success' : 'error'}
+                  className={`confirmation-email-notice ${emailNotifications.customerSent ? 'is-sent' : 'is-warning'}`}
+                >
                   <span className="confirmation-email-notice-icon" aria-hidden="true"><Mail size={19} /></span>
                   <div>
                     <strong>{emailNotifications.customerSent ? 'Order email update' : 'Email not sent'}</strong>
@@ -90,7 +96,7 @@ const OrderConfirmation = () => {
                       ? `We submitted your order details to ${emailNotifications.customerRecipient || 'your account email'}. Check your Inbox; if it is missing, check Spam/Junk and mark it “Not spam”.`
                       : `Your order is saved, but its email could not be sent. ${emailNotifications.customerError || 'Please contact the store.'}`}</p>
                   </div>
-                </div>
+                </FeedbackMessage>
               )}
               {error && <p className="form-error" role="alert">{error}</p>}
             </OrderInvoice>

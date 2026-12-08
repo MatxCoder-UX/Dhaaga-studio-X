@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { ArrowUpRight, MessageCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { apiRequest } from '../lib/api'
+import { getProductCategories, getPublicContactSettings } from '../lib/api'
 import { getWhatsAppUrl } from '../lib/contact'
 import BrandLogo from './BrandLogo'
 
@@ -15,7 +15,7 @@ const SiteFooter = () => {
 
   useEffect(() => {
     let active = true
-    apiRequest('/settings/contact')
+    getPublicContactSettings()
       .then(({ settings }) => {
         if (active) setWhatsappNumber(settings.whatsappNumber || '')
       })
@@ -27,7 +27,7 @@ const SiteFooter = () => {
 
   useEffect(() => {
     let active = true
-    apiRequest('/products/categories')
+    getProductCategories()
       .then((items) => {
         if (active) setDepartments(items)
       })
@@ -111,4 +111,4 @@ const SiteFooter = () => {
   )
 }
 
-export default SiteFooter
+export default memo(SiteFooter)

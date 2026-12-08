@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, Clock3, Heart, Minus, PackageX, Plus, ShieldCheck, ShoppingBag, Sparkles, Star, Truck } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
+import FeedbackMessage from '../components/FeedbackMessage'
 import useAuth from '../context/useAuth'
 import { useCart } from '../context/useCart'
 import useWishlist from '../context/useWishlist'
 import { apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
 import AppLoader from '../components/AppLoader'
-import BrandLogo from '../components/BrandLogo'
 import { formatSaleCountdown, getSalePrice, getSaleTimeRemaining, isSaleActive, isSaleScheduled, useSaleClock } from '../lib/sales'
 
 const ratingLabels = ['', 'Needs improvement', 'It was okay', 'Good', 'Very good', 'Loved it!']
@@ -36,6 +36,7 @@ const ProductDetail = () => {
   const [reviewComment, setReviewComment] = useState('')
   const [reviewAccess, setReviewAccess] = useState({ requestKey: '', orderId: '', error: '' })
   const [reviewMessage, setReviewMessage] = useState('')
+  const [submittedReviewFor, setSubmittedReviewFor] = useState('')
   const [reviewError, setReviewError] = useState('')
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
   const reviewSectionRef = useRef(null)
@@ -155,6 +156,7 @@ const ProductDetail = () => {
       setReviews((current) => [data.review, ...current])
       setReviewComment('')
       setReviewMessage(data.message)
+      setSubmittedReviewFor(reviewRequestKey)
     } catch (requestError) {
       setReviewError(requestError.message)
     } finally {
@@ -290,7 +292,7 @@ const ProductDetail = () => {
                       )
                     })}
                   </div>
-                  {colorError && <p className="product-color-error" role="alert">{colorError}</p>}
+                  {colorError && <FeedbackMessage message={colorError} onDismiss={() => setColorIssue({ slug, message: '' })} className="product-color-error" />}
                 </section>
               )}
               {product.sizes?.length > 0 && (
@@ -316,7 +318,7 @@ const ProductDetail = () => {
                       </button>
                     ))}
                   </div>
-                  {sizeError && <p className="product-color-error" role="alert">{sizeError}</p>}
+                  {sizeError && <FeedbackMessage message={sizeError} onDismiss={() => setSizeIssue({ slug, message: '' })} className="product-color-error" />}
                 </fieldset>
               )}
               {availableCoupons.map((coupon) => (
@@ -349,8 +351,8 @@ const ProductDetail = () => {
                 {product.stock < 1 ? 'Unavailable' : 'Buy now'} {product.stock > 0 && <ArrowRight size={17} />}
                 </button>
               </div>
-              {cartMessage && <p className="detail-cart-message" role="status">{cartMessage} <Link to="/cart">View cart</Link></p>}
-              {favoriteError && <p className="form-error" role="alert">{favoriteError}</p>}
+              {cartMessage && <FeedbackMessage message={cartMessage} onDismiss={() => setCartNotice({ slug, message: '' })} variant="success" className="detail-cart-message">{cartMessage} <Link to="/cart">View cart</Link></FeedbackMessage>}
+              {favoriteError && <FeedbackMessage message={favoriteError} onDismiss={() => setFavoriteError('')} />}
               <p className="login-note"><ShieldCheck size={15} /> Sign in is required to place an order.</p>
               <div className="detail-perks"><div><Truck size={18} /><span>Careful delivery</span></div><div><Check size={18} /><span>Quality checked</span></div></div>
             </div>
@@ -407,26 +409,16 @@ const ProductDetail = () => {
                   </span>
                 </div>
                 <label>Review<textarea required minLength={3} maxLength={1000} value={reviewComment} onChange={(event) => setReviewComment(event.target.value)} placeholder="Tell us about the fit, quality and your experience…" /></label>
-                {reviewError && <p className="form-error" role="alert">{reviewError}</p>}
-                {reviewMessage && <p className="review-success" role="status">{reviewMessage}</p>}
+                {reviewError && <FeedbackMessage message={reviewError} onDismiss={() => setReviewError('')} />}
+                {reviewMessage && <FeedbackMessage message={reviewMessage} onDismiss={() => setReviewMessage('')} variant="success" />}
                 <button className="primary-button" type="submit" disabled={reviewSubmitting || reviewRating === 0}>{reviewSubmitting ? 'Submitting…' : 'Submit review'} <ArrowRight size={15} /></button>
               </form>
             )}
-            {hasReviewedSelectedOrder && (
-              reviewMessage ? (
-                <div className="review-thankyou" role="status">
-                  <div className="review-thankyou-brand">
-                    <BrandLogo />
-                  </div>
-                  <div className="review-thankyou-copy">
-                    <span className="review-thankyou-check"><Check size={18} /></span>
-                    <p className="eyebrow">Review received</p>
-                    <h3>Thank you for sharing.</h3>
-                    <p>{reviewMessage} Your feedback helps us make every Dhaaga experience better.</p>
-                  </div>
-                  <Sparkles className="review-thankyou-sparkle" size={22} aria-hidden="true" />
-                </div>
-              ) : <p className="review-success" role="status">You have already reviewed this product for this order.</p>
+            {hasReviewedSelectedOrder && (reviewMessage
+              ? <FeedbackMessage message={reviewMessage} onDismiss={() => setReviewMessage('')} variant="success" />
+              : submittedReviewFor !== reviewRequestKey
+                ? <p className="review-success" role="status">You have already reviewed this product for this order.</p>
+                : null
             )}
             {reviews.length > 0 ? (
               <div className="review-list">

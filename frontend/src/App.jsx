@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 import { BrowserRouter, Link, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import Home from './components/Home'
 import AppLoader from './components/AppLoader'
@@ -22,18 +22,6 @@ const OrderEmailAction = lazy(() => import('./pages/OrderEmailAction'))
 const Orders = lazy(() => import('./pages/Orders'))
 const ProductDetail = lazy(() => import('./pages/ProductDetail'))
 const ProfileSettings = lazy(() => import('./pages/ProfileSettings'))
-
-const RouteLoader = () => {
-  const location = useLocation()
-  const [readyKey, setReadyKey] = useState(null)
-
-  useEffect(() => {
-    const timerId = window.setTimeout(() => setReadyKey(location.key), 480)
-    return () => window.clearTimeout(timerId)
-  }, [location.key])
-
-  return readyKey === location.key ? null : <AppLoader label="Arranging the details" />
-}
 
 const ScrollToTop = () => {
   const { pathname } = useLocation()
@@ -82,7 +70,6 @@ const App = () => (
       <WishlistProvider>
         <BrowserRouter>
           <ScrollToTop />
-          <RouteLoader />
           <Suspense fallback={<AppLoader label="Arranging the details" />}>
             <Routes>
               <Route path="/" element={<Home />} />

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Mail, ShieldCheck } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
 import AppLoader from '../components/AppLoader'
+import FeedbackMessage from '../components/FeedbackMessage'
 import useAuth from '../context/useAuth'
 import { API_URL } from '../lib/api'
 import AuthTransition from '../components/AuthTransition'
@@ -29,10 +30,10 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false)
   const [socialConfig, setSocialConfig] = useState({ google: true })
   const [signInActive, setSignInActive] = useState(false)
-  const registrationEmailNoticeRef = useRef(null)
   const redirect = searchParams.get('redirect') || '/'
   const formattedOtpTime = formatCountdown(resendCooldown)
   const formattedCallCooldown = formatCountdown(callCooldown)
+  const [emailNoticeVisible, setEmailNoticeVisible] = useState(false)
 
   const startOtpCountdown = (data) => {
     const expiresAt = Date.parse(data.expiresAt || '')
@@ -71,17 +72,6 @@ const Login = () => {
     return () => window.clearTimeout(timerId)
   }, [callCooldown])
 
-  useEffect(() => {
-    if (!isRegistering || !otpSent || activeCodeChannel !== 'email') return undefined
-    const frameId = window.requestAnimationFrame(() => {
-      registrationEmailNoticeRef.current?.scrollIntoView({
-        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-        block: 'center',
-      })
-    })
-    return () => window.cancelAnimationFrame(frameId)
-  }, [activeCodeChannel, isRegistering, otpSent])
-
   const submit = async (event) => {
     event.preventDefault()
     setError('')
@@ -93,6 +83,7 @@ const Login = () => {
         setOtpSent(true)
         setVerificationCode('')
         setActiveCodeChannel('email')
+        setEmailNoticeVisible(true)
         startOtpCountdown(data)
         setNotice('')
       } else if (isRegistering) {
@@ -100,6 +91,7 @@ const Login = () => {
         setIsRegistering(false)
         setForm((current) => ({ ...current, password: '' }))
         setOtpSent(false)
+        setEmailNoticeVisible(false)
         setVerificationCode('')
         setResendCooldown(0)
         setCallCooldown(0)
@@ -134,6 +126,7 @@ const Login = () => {
       const data = await sendRegistrationCode(form)
       setVerificationCode('')
       setActiveCodeChannel('email')
+      setEmailNoticeVisible(true)
       startOtpCountdown(data)
       setNotice('')
     } catch (requestError) {
@@ -154,6 +147,7 @@ const Login = () => {
       const data = await sendRegistrationCall({ email: form.email })
       setVerificationCode('')
       setActiveCodeChannel('voice')
+      setEmailNoticeVisible(false)
       startOtpCountdown(data)
       setCallCooldown(data.callRetryAfterSeconds || 0)
       setNotice(data.message)
@@ -172,6 +166,7 @@ const Login = () => {
 
   const changeRegistrationDetails = () => {
     setOtpSent(false)
+    setEmailNoticeVisible(false)
     setVerificationCode('')
     setResendCooldown(0)
     setCallCooldown(0)
@@ -190,17 +185,17 @@ const Login = () => {
           <p className="eyebrow">{isRegistering ? 'Join Dhaaga Studio' : 'Welcome back'}</p>
           <h1>{isRegistering ? 'Make your style yours.' : 'Good to see you again.'}</h1>
           <p className="auth-intro">{isRegistering ? 'Create an account to place your order and keep track of every delivery.' : 'Sign in to continue to your order.'}</p>
-          {isRegistering && otpSent && activeCodeChannel === 'email' && (
-            <div ref={registrationEmailNoticeRef} className="registration-email-notice" role="status" aria-live="polite">
+          {isRegistering && otpSent && activeCodeChannel === 'email' && emailNoticeVisible && (
+            <FeedbackMessage message={form.email} onDismiss={() => setEmailNoticeVisible(false)} variant="info" className="registration-email-notice">
               <span className="registration-email-notice-icon" aria-hidden="true"><Mail size={19} /></span>
               <div>
                 <strong>Check your email</strong>
                 <p>We sent a code to {form.email}. Check your Inbox. If you can’t find it, check Spam/Junk and mark it “Not spam”. Your code expires in 3 minutes.</p>
               </div>
-            </div>
+            </FeedbackMessage>
           )}
-          {error && <p className="form-error" role="alert">{error}</p>}
-          {notice && <p className="form-notice" role="status">{notice}</p>}
+          {error && <FeedbackMessage message={error} onDismiss={() => setError('')} />}
+          {notice && <FeedbackMessage message={notice} onDismiss={() => setNotice('')} variant="success" />}
           <div className="social-signin" aria-label="Social sign-in options">
             <button type="button" disabled={!socialConfig.google} title={socialConfig.google ? 'Sign in with Google' : 'Google OAuth is not configured yet'} onClick={() => { window.location.href = `${API_URL}/auth/google/start` }}>
               <span className="social-provider-mark google-mark" aria-hidden="true">G</span>
@@ -253,7 +248,7 @@ const Login = () => {
           </form>
           <p className="auth-switch">
             {isRegistering ? 'Already have an account?' : 'New to Dhaaga Studio?'}
-            {' '}<button type="button" onClick={() => { setIsRegistering((value) => !value); setOtpSent(false); setVerificationCode(''); setResendCooldown(0); setCallCooldown(0); setActiveCodeChannel('email'); setError(''); setNotice('') }}>{isRegistering ? 'Sign in' : 'Create an account'}</button>
+            {' '}<button type="button" onClick={() => { setIsRegistering((value) => !value); setOtpSent(false); setEmailNoticeVisible(false); setVerificationCode(''); setResendCooldown(0); setCallCooldown(0); setActiveCodeChannel('email'); setError(''); setNotice('') }}>{isRegistering ? 'Sign in' : 'Create an account'}</button>
           </p>
           <p className="secure-caption"><ShieldCheck size={15} /> Your account details are protected.</p>
         </section>

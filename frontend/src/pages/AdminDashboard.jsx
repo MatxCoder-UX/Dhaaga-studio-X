@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
+  Menu,
   MessageCircle,
   Package,
   Pencil,
@@ -36,9 +37,10 @@ import { Link, useNavigate } from 'react-router-dom'
 import AppLoader from '../components/AppLoader'
 import AuthTransition from '../components/AuthTransition'
 import BrandLogo from '../components/BrandLogo'
+import FeedbackMessage from '../components/FeedbackMessage'
 import ImageCropUploader from '../components/ImageCropUploader'
 import useAuth from '../context/useAuth'
-import { apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
+import { apiRequest, formatPrice, getProductCategories, resolveMediaUrl } from '../lib/api'
 import { getWhatsAppUrl } from '../lib/contact'
 import { formatSaleCountdown, useSaleClock } from '../lib/sales'
 
@@ -186,6 +188,7 @@ const AdminDashboard = () => {
   const navigate = useNavigate()
   const { user, logout } = useAuth()
   const [activeSection, setActiveSection] = useState('overview')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [overview, setOverview] = useState(null)
   const [products, setProducts] = useState([])
   const [departmentCatalog, setDepartmentCatalog] = useState([])
@@ -313,7 +316,7 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     let active = true
-    apiRequest('/products/categories')
+    getProductCategories()
       .then((items) => {
         if (active) setDepartmentCatalog(items)
       })
@@ -973,6 +976,7 @@ const AdminDashboard = () => {
   }
 
   const switchSection = (section) => {
+    setMobileNavOpen(false)
     if (section === activeSection) return
     setActiveSection(section)
     setContactLoading(section === 'contact')
@@ -1016,9 +1020,22 @@ const AdminDashboard = () => {
         <AppLoader label={isWorking ? 'Updating your store' : isSectionLoading ? 'Opening this section' : contactSaving ? 'Saving contact details' : couponSaving ? 'Saving coupon' : editor?._id ? 'Saving product changes' : 'Adding your product'} />
       )}
       <aside className="admin-sidebar">
-        <Link className="admin-brand" to="/"><BrandLogo compact className="admin-brand-logo" /><strong>DHAAGA <i>ADMIN</i></strong></Link>
+        <div className="admin-sidebar-heading">
+          <Link className="admin-brand" to="/"><BrandLogo compact className="admin-brand-logo" /><strong>DHAAGA <i>ADMIN</i></strong></Link>
+          <button
+            type="button"
+            className="admin-mobile-nav-toggle"
+            aria-label={mobileNavOpen ? 'Close admin sections' : 'Open admin sections'}
+            aria-expanded={mobileNavOpen}
+            aria-controls="admin-section-navigation"
+            onClick={() => setMobileNavOpen((open) => !open)}
+          >
+            {mobileNavOpen ? <X size={17} /> : <Menu size={17} />}
+            <span>{mobileNavOpen ? 'Close' : 'Menu'}</span>
+          </button>
+        </div>
         <p className="admin-nav-label">WORKSPACE</p>
-        <nav className="admin-nav" aria-label="Admin sections">
+        <nav id="admin-section-navigation" className={`admin-nav${mobileNavOpen ? ' is-mobile-open' : ''}`} aria-label="Admin sections">
           {navigation.map(({ key, label, icon: Icon }) => (
             <button type="button" className={`admin-nav-item${activeSection === key ? ' active' : ''}${key === 'complaints' ? ' complaints-nav-item' : ''}`} key={key} onClick={() => switchSection(key)}>
               <Icon size={18} /><span>{label}</span>
@@ -1039,8 +1056,8 @@ const AdminDashboard = () => {
       <main className="admin-main">
         <header className="admin-topbar"><div><p className="eyebrow">Dhaaga Studio / Workspace</p><h1>{sectionTitle}</h1></div><Link to="/" className="secondary-button"><ArrowLeft size={15} /> View storefront</Link></header>
         <div className="admin-content">
-          {error && <p className="admin-alert error" role="alert">{error}</p>}
-          {notice && <p className="admin-alert success" role="status">{notice}</p>}
+          {error && !editor && !userEditor && !deletingUser && !paymentPurchase && <FeedbackMessage message={error} onDismiss={() => setError('')} className="admin-alert error" />}
+          {notice && <FeedbackMessage message={notice} onDismiss={() => setNotice('')} variant="success" className="admin-alert success" />}
           {loading && !overview && <div className="admin-loading"><AppLoader label="Loading your store dashboard" /></div>}
 
           {!loading && activeSection === 'overview' && overview && (
@@ -1563,7 +1580,7 @@ const AdminDashboard = () => {
                   <label>Bank account name<input maxLength={100} value={contactForm.bankAccountName} onChange={(event) => setContactForm({ ...contactForm, bankAccountName: event.target.value })} /></label>
                   <label>Bank account number<input maxLength={34} value={contactForm.bankAccountNumber} onChange={(event) => setContactForm({ ...contactForm, bankAccountNumber: event.target.value })} /></label>
                   <label>Bank IBAN (optional)<input maxLength={34} value={contactForm.bankIban} onChange={(event) => setContactForm({ ...contactForm, bankIban: event.target.value })} /></label>
-                  {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+                  {error && <FeedbackMessage message={error} onDismiss={() => setError('')} className="form-error editor-wide" />}
                   <p className="contact-form-note editor-wide">Wallet account name and number must both be provided. Bank details need the bank, account holder, and account number. Blank accounts stay unavailable at checkout.</p>
                   <div className="editor-actions editor-wide"><button type="submit" className="primary-button" disabled={contactSaving}>Save contact and payment details</button></div>
                 </form>
@@ -1658,7 +1675,7 @@ const AdminDashboard = () => {
               <label>Dimensions<input maxLength={250} value={form.dimensions} onChange={(event) => setForm({ ...form, dimensions: event.target.value })} /></label>
               <label className="editor-wide">Care instructions<textarea rows="2" maxLength={500} value={form.careInstructions} onChange={(event) => setForm({ ...form, careInstructions: event.target.value })} /></label>
               {editor?._id && <label className="editor-checkbox editor-wide"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} /> Visible in storefront</label>}
-              {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+              {error && <FeedbackMessage message={error} onDismiss={() => setError('')} className="form-error editor-wide" />}
               <div className="editor-actions editor-wide"><button type="button" className="secondary-button" disabled={submitting} onClick={() => setEditor(null)}>Cancel</button><button type="submit" className="primary-button" disabled={submitting}>{editor?._id ? 'Save product' : 'Add product'}</button></div>
             </form>
           </section>
@@ -1674,7 +1691,7 @@ const AdminDashboard = () => {
               <label>Username (optional)<input minLength={3} maxLength={24} pattern="[A-Za-z0-9._]{3,24}" autoComplete="username" value={userForm.username} onChange={(event) => setUserForm({ ...userForm, username: event.target.value.toLowerCase() })} placeholder="3–24 letters, numbers, dots, or underscores" /></label>
               <label>Email<input type="email" required maxLength={254} autoComplete="email" value={userForm.email} onChange={(event) => setUserForm({ ...userForm, email: event.target.value })} /></label>
               <label>New password (optional)<input type="password" minLength={8} autoComplete="new-password" value={userForm.password} onChange={(event) => setUserForm({ ...userForm, password: event.target.value })} /><small>Leave blank to keep the current password. If entered, use 8+ characters with an uppercase letter and special character.</small></label>
-              {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+              {error && <FeedbackMessage message={error} onDismiss={() => setError('')} className="form-error editor-wide" />}
               <div className="editor-actions editor-wide"><button type="button" className="secondary-button" disabled={isWorking} onClick={() => setUserEditor(null)}>Cancel</button><button type="submit" className="primary-button" disabled={isWorking}>Save customer</button></div>
             </form>
           </section>
@@ -1694,7 +1711,7 @@ const AdminDashboard = () => {
             ) : <div className="delete-warning"><AlertTriangle size={17} /><span>This archived account will be permanently removed from the database. Existing orders remain in the order history.</span></div>}
             <form className="editor-form delete-confirm-form" onSubmit={deleteUser}>
               <label className="editor-wide">Type the customer email to confirm<input type="email" required autoComplete="off" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} placeholder={deletingUser.email} /></label>
-              {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+              {error && <FeedbackMessage message={error} onDismiss={() => setError('')} className="form-error editor-wide" />}
               <div className="editor-actions editor-wide"><button type="button" className="secondary-button" disabled={isWorking} onClick={() => setDeletingUser(null)}>Cancel</button><button type="submit" className="primary-button destructive-button" disabled={isWorking || deleteConfirmation.trim().toLowerCase() !== deletingUser.email.toLowerCase()}>{deleteMode === 'archive' ? 'Confirm archive' : 'Permanently delete'}</button></div>
             </form>
           </section>
@@ -1741,7 +1758,7 @@ const AdminDashboard = () => {
               <label>Payment amount (PKR)<input type="number" min="0.01" max={paymentPurchase.balanceDue} step="0.01" required value={supplierPayment.amount} onChange={(event) => setSupplierPayment({ ...supplierPayment, amount: event.target.value })} /></label>
               <label>Payment method<select value={supplierPayment.method} onChange={(event) => setSupplierPayment({ ...supplierPayment, method: event.target.value })}><option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="other">Other</option></select></label>
               <label className="editor-wide">Reference (optional)<input maxLength={100} value={supplierPayment.reference} onChange={(event) => setSupplierPayment({ ...supplierPayment, reference: event.target.value })} /></label>
-              {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+              {error && <FeedbackMessage message={error} onDismiss={() => setError('')} className="form-error editor-wide" />}
               <div className="editor-actions editor-wide"><button type="button" className="secondary-button" disabled={isWorking} onClick={() => setPaymentPurchase(null)}>Cancel</button><button type="submit" className="primary-button" disabled={isWorking}>Record payment</button></div>
             </form>
           </section>
