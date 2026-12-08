@@ -149,7 +149,7 @@ const emptyPurchaseForm = () => ({
   paymentMethod: 'cash',
   paymentReference: '',
   notes: '',
-  items: [{ productId: '', quantity: '1', unitCost: '' }],
+  items: [{ productId: '', quantity: '1', unitCost: '', productSearch: '', productSearchOpen: false }],
 })
 
 const fetchAdminData = () => Promise.all([
@@ -263,6 +263,10 @@ const AdminDashboard = () => {
     }))
   }
   const activeCouponProducts = products.filter((product) => product.isActive)
+  const activeSupplierProducts = useMemo(
+    () => products.filter((product) => product.isActive),
+    [products],
+  )
   const filteredCouponProducts = activeCouponProducts.filter((product) =>
     product.name.toLowerCase().includes(couponProductSearch.trim().toLowerCase()),
   )
@@ -635,12 +639,41 @@ const AdminDashboard = () => {
   const updatePurchaseItem = (index, key, value) => {
     setPurchaseForm((current) => ({
       ...current,
-      items: current.items.map((item, itemIndex) => itemIndex === index ? { ...item, [key]: value } : item),
+      items: current.items.map((item, itemIndex) => itemIndex === index
+        ? {
+          ...item,
+          [key]: value,
+          ...(key === 'productSearch' ? { productId: '', productSearchOpen: true } : {}),
+        }
+        : item),
+    }))
+  }
+
+  const selectPurchaseProduct = (index, product) => {
+    setPurchaseForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) => itemIndex === index
+        ? { ...item, productId: product._id, productSearch: product.name, productSearchOpen: false }
+        : item),
+    }))
+  }
+
+  const setPurchaseProductSearchOpen = (index, isOpen) => {
+    setPurchaseForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) => (
+        itemIndex === index ? { ...item, productSearchOpen: isOpen } : item
+      )),
     }))
   }
 
   const saveSupplierPurchase = async (event) => {
     event.preventDefault()
+    if (purchaseForm.items.some((item) => !item.productId)) {
+      setNotice('')
+      setError('Choose a product from the search results for every purchase item.')
+      return
+    }
     setIsWorking(true)
     setError('')
     setNotice('')
@@ -1232,15 +1265,84 @@ const AdminDashboard = () => {
                 <label>Purchase date<input type="datetime-local" required value={purchaseForm.purchasedAt} onChange={(event) => setPurchaseForm({ ...purchaseForm, purchasedAt: event.target.value })} /></label>
                 <fieldset className="supplier-items-field editor-wide">
                   <legend>Products purchased</legend>
-                  {purchaseForm.items.map((item, index) => (
-                    <div className="supplier-item-row" key={`supplier-item-${index}`}>
-                      <label>Product<select required value={item.productId} onChange={(event) => updatePurchaseItem(index, 'productId', event.target.value)}><option value="">Select a product</option>{products.filter((product) => product.isActive).map((product) => <option value={product._id} key={product._id}>{product.name}</option>)}</select></label>
-                      <label>Quantity<input type="number" min="1" max="100000" step="1" required value={item.quantity} onChange={(event) => updatePurchaseItem(index, 'quantity', event.target.value)} /></label>
-                      <label>Unit cost (PKR)<input type="number" min="0" max="100000000" step="0.01" required value={item.unitCost} onChange={(event) => updatePurchaseItem(index, 'unitCost', event.target.value)} /></label>
-                      {purchaseForm.items.length > 1 && <button className="small-action danger" type="button" onClick={() => setPurchaseForm({ ...purchaseForm, items: purchaseForm.items.filter((_, itemIndex) => itemIndex !== index) })} aria-label="Remove purchase item"><Trash2 size={14} /></button>}
-                    </div>
-                  ))}
-                  <button className="text-button supplier-add-item" type="button" onClick={() => setPurchaseForm({ ...purchaseForm, items: [...purchaseForm.items, { productId: '', quantity: '1', unitCost: '' }] })}><Plus size={14} /> Add another product</button>
+                  {purchaseForm.items.map((item, index) => {
+                    const selectedProduct = activeSupplierProducts.find((product) => product._id === item.productId)
+                    const query = (item.productSearch || '').trim().toLowerCase()
+                    const matchingProducts = query
+                      ? activeSupplierProducts.filter((product) => (
+                        `${product.name} ${product.brand || ''} ${product.category || ''} ${product.department || ''}`
+                          .toLowerCase()
+                          .includes(query)
+                      )).slice(0, 8)
+                      : []
+                    const resultsId = `supplier-product-results-${index}`
+
+                    return (
+                      <div className="supplier-item-row" key={`supplier-item-${index}`}>
+                        <div className="supplier-product-field">
+                          <label htmlFor={`supplier-product-search-${index}`}>Product</label>
+                          <div
+                            className="supplier-product-picker"
+                            onBlur={(event) => {
+                              if (!event.currentTarget.contains(event.relatedTarget)) {
+                                setPurchaseProductSearchOpen(index, false)
+                              }
+                            }}
+                          >
+                            <Search size={15} aria-hidden="true" />
+                            <input
+                              id={`supplier-product-search-${index}`}
+                              type="search"
+                              required
+                              autoComplete="off"
+                              value={item.productSearch || selectedProduct?.name || ''}
+                              placeholder="Search products..."
+                              role="combobox"
+                              aria-autocomplete="list"
+                              aria-expanded={item.productSearchOpen}
+                              aria-controls={item.productSearchOpen ? resultsId : undefined}
+                              aria-required="true"
+                              aria-invalid={!item.productId && Boolean(item.productSearch)}
+                              onFocus={() => setPurchaseProductSearchOpen(index, true)}
+                              onChange={(event) => updatePurchaseItem(index, 'productSearch', event.target.value)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Escape') {
+                                  setPurchaseProductSearchOpen(index, false)
+                                } else if (event.key === 'Enter' && matchingProducts.length > 0) {
+                                  event.preventDefault()
+                                  selectPurchaseProduct(index, matchingProducts[0])
+                                }
+                              }}
+                            />
+                            {item.productSearchOpen && (
+                              <div className="supplier-product-results" id={resultsId} role="listbox" aria-label="Matching products">
+                                {!query ? (
+                                  <p>Type a product name to search.</p>
+                                ) : matchingProducts.length > 0 ? matchingProducts.map((product) => (
+                                  <button
+                                    type="button"
+                                    role="option"
+                                    aria-selected={product._id === item.productId}
+                                    key={product._id}
+                                    onMouseDown={(event) => event.preventDefault()}
+                                    onClick={() => selectPurchaseProduct(index, product)}
+                                  >
+                                    <span>{product.name}</span>
+                                    <small>{product.category || product.department || 'Store product'}</small>
+                                  </button>
+                                )) : <p>No matching products found.</p>}
+                              </div>
+                            )}
+                          </div>
+                          {!item.productId && item.productSearch && <small className="supplier-product-hint">Choose a product from the search results.</small>}
+                        </div>
+                        <label>Quantity<input type="number" min="1" max="100000" step="1" required value={item.quantity} onChange={(event) => updatePurchaseItem(index, 'quantity', event.target.value)} /></label>
+                        <label>Unit cost (PKR)<input type="number" min="0" max="100000000" step="0.01" required value={item.unitCost} onChange={(event) => updatePurchaseItem(index, 'unitCost', event.target.value)} /></label>
+                        {purchaseForm.items.length > 1 && <button className="small-action danger supplier-remove-item" type="button" onClick={() => setPurchaseForm({ ...purchaseForm, items: purchaseForm.items.filter((_, itemIndex) => itemIndex !== index) })} aria-label="Remove purchase item"><Trash2 size={14} /></button>}
+                      </div>
+                    )
+                  })}
+                  <button className="text-button supplier-add-item" type="button" onClick={() => setPurchaseForm({ ...purchaseForm, items: [...purchaseForm.items, { productId: '', quantity: '1', unitCost: '', productSearch: '', productSearchOpen: false }] })}><Plus size={14} /> Add another product</button>
                 </fieldset>
                 <label>Paid now (PKR)<input type="number" min="0" step="0.01" required value={purchaseForm.amountPaid} onChange={(event) => setPurchaseForm({ ...purchaseForm, amountPaid: event.target.value })} /></label>
                 <label>Payment method<select value={purchaseForm.paymentMethod} onChange={(event) => setPurchaseForm({ ...purchaseForm, paymentMethod: event.target.value })}><option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="other">Other</option></select></label>
