@@ -34,6 +34,8 @@ const app = express();
 const port = Number(process.env.PORT) || 5000;
 const allowedOrigin = process.env.CLIENT_URL || 'http://localhost:5173';
 const allowedOrigins = new Set([allowedOrigin]);
+app.disable('x-powered-by');
+app.set('trust proxy', process.env.VERCEL ? 1 : false);
 if (process.env.NODE_ENV !== 'production') {
   allowedOrigins.add('http://localhost:5173');
   allowedOrigins.add('http://127.0.0.1:5173');
@@ -215,7 +217,6 @@ app.get('/api/health', (_req, res) => {
   res.status(200).json({
     status: 'ok',
     message: 'Ecommerce API is running.',
-    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
   });
 });
 
@@ -238,7 +239,7 @@ app.use((req, res) => {
 
 app.use((error, _req, res, _next) => {
   console.error('API request failed:', error);
-  if (error.name === 'MulterError' || error.code === 'INVALID_IMAGE_TYPE') {
+  if (error.name === 'MulterError' || error.code === 'INVALID_IMAGE_TYPE' || error.code === 'INVALID_IMAGE_CONTENT') {
     const sizeLimit = process.env.VERCEL ? '4 MB' : '8 MB';
     return res.status(400).json({ message: error.code === 'LIMIT_FILE_SIZE' ? `Image must be ${sizeLimit} or smaller.` : error.message });
   }

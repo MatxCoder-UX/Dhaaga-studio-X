@@ -10,14 +10,14 @@ import {
   uploadProductImage,
 } from '../controllers/productController.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
-import { persistUploadedImage, uploadImage } from '../middleware/imageUpload.js';
+import { persistUploadedImage, uploadImage, validateUploadedImage } from '../middleware/imageUpload.js';
 
 const router = Router();
 
 router.get('/categories', getProductCategories);
 router.get('/', getProducts);
 router.get('/admin', requireAuth, requireAdmin, getAdminProducts);
-router.post('/admin/image', requireAuth, requireAdmin, uploadImage.single('image'), persistUploadedImage, uploadProductImage);
+router.post('/admin/image', requireAuth, requireAdmin, uploadImage.single('image'), validateUploadedImage, persistUploadedImage, uploadProductImage);
 router.post('/admin', requireAuth, requireAdmin, createProduct);
 router.patch('/admin/:id', requireAuth, requireAdmin, updateProduct);
 router.delete('/admin/:id', requireAuth, requireAdmin, deleteProduct);

@@ -1,10 +1,12 @@
-import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
-import { BrowserRouter, Link, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react'
+import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom'
 import Home from './components/Home'
 import AppLoader from './components/AppLoader'
 import ProtectedRoute from './components/ProtectedRoute'
 import StoreLayout from './components/StoreLayout'
 import { AuthProvider } from './context/AuthContext'
+import useAuth from './context/useAuth'
+import { apiRequest } from './lib/api'
 import CartProvider from './context/CartContext'
 import WishlistProvider from './context/WishlistContext'
 import AuthTransition from './components/AuthTransition'
@@ -41,25 +43,29 @@ const NotFound = () => (
 )
 
 const OAuthCallback = () => {
-  const [searchParams] = useSearchParams()
+  const { acceptSession } = useAuth()
+  const exchangeStarted = useRef(false)
+
   useEffect(() => {
-    const token = searchParams.get('token')
-    const userJson = searchParams.get('user')
-    if (!token || !userJson) {
+    if (exchangeStarted.current) return
+    exchangeStarted.current = true
+
+    const code = new URLSearchParams(window.location.hash.slice(1)).get('code')
+    window.history.replaceState(null, '', window.location.pathname)
+    if (!/^[a-f0-9]{64}$/i.test(code || '')) {
       window.location.replace('/login?oauthError=Social%20sign-in%20could%20not%20be%20completed.')
       return
     }
-    try {
-      const user = JSON.parse(userJson)
-      localStorage.setItem('ecommerce-token', token)
-      localStorage.setItem('ecommerce-user', JSON.stringify(user))
-      window.setTimeout(() => {
-        window.location.replace(user.role === 'admin' ? '/admin' : '/')
-      }, 3000)
-    } catch {
-      window.location.replace('/login?oauthError=Social%20sign-in%20could%20not%20be%20completed.')
-    }
-  }, [searchParams])
+
+    apiRequest('/auth/google/exchange', { method: 'POST', body: { code } })
+      .then((data) => {
+        acceptSession(data)
+        window.location.replace(data.user.role === 'admin' ? '/admin' : '/')
+      })
+      .catch(() => {
+        window.location.replace('/login?oauthError=Social%20sign-in%20could%20not%20be%20completed.')
+      })
+  }, [acceptSession])
   return (
     <AuthTransition mode="signin" active />
   )

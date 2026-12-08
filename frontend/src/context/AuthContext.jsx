@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiRequest } from '../lib/api'
 import AuthContext from './auth-context'
 
@@ -37,12 +37,12 @@ export const AuthProvider = ({ children }) => {
     return () => { active = false }
   }, [])
 
-  const saveSession = (data) => {
+  const saveSession = useCallback((data) => {
     localStorage.setItem('ecommerce-token', data.token)
     localStorage.setItem('ecommerce-user', JSON.stringify(data.user))
     setUser(data.user)
     setIsAuthLoading(false)
-  }
+  }, [])
 
   const updateUser = (nextUser) => {
     localStorage.setItem('ecommerce-user', JSON.stringify(nextUser))
@@ -55,11 +55,11 @@ export const AuthProvider = ({ children }) => {
     return data.user
   }
 
-  const login = async (credentials) => {
+  const login = useCallback(async (credentials) => {
     const data = await apiRequest('/auth/login', { method: 'POST', body: credentials })
     saveSession(data)
     return data.user
-  }
+  }, [saveSession])
 
   const sendRegistrationCode = (details) => apiRequest('/auth/register', {
     method: 'POST',
@@ -91,8 +91,9 @@ export const AuthProvider = ({ children }) => {
     verifyRegistration,
     updateUser,
     refreshUser,
+    acceptSession: saveSession,
     logout,
     isAuthLoading,
-  }), [isAuthLoading, user])
+  }), [isAuthLoading, login, saveSession, user])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

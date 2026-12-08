@@ -8,11 +8,12 @@ import {
   validateCoupon,
 } from '../controllers/couponController.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { createRequestRateLimit } from '../middleware/requestRateLimit.js';
 
 const router = Router();
 
 router.get('/active', getActiveCoupons);
-router.post('/validate', validateCoupon);
+router.post('/validate', createRequestRateLimit({ keyScope: 'coupon-validate', limit: 30, windowMs: 60 * 1000 }), validateCoupon);
 router.get('/admin', requireAuth, requireAdmin, getAdminCoupons);
 router.post('/admin', requireAuth, requireAdmin, createAdminCoupon);
 router.patch('/admin/:id', requireAuth, requireAdmin, updateAdminCoupon);

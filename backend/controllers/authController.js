@@ -1,11 +1,12 @@
 import bcrypt from 'bcryptjs';
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Order from '../models/Order.js';
 import UserActivity from '../models/UserActivity.js';
 import RegistrationChallenge from '../models/RegistrationChallenge.js';
+import OAuthLoginChallenge from '../models/OAuthLoginChallenge.js';
 import { getEmailErrorMessage, isEmailConfigured, logEmailError, sendRegistrationEmail } from '../services/emailService.js';
 import { recordUserActivity } from '../services/userActivityService.js';
 import { isVoiceConfigured, placeRegistrationCall } from '../services/voiceService.js';
@@ -15,6 +16,8 @@ const REGISTRATION_CODE_RESEND_MS = 60 * 1000;
 const REGISTRATION_CHALLENGE_RETENTION_MS = 30 * 60 * 1000;
 const REGISTRATION_VOICE_CALL_COOLDOWN_MS = 60 * 1000;
 const MAX_REGISTRATION_CODE_ATTEMPTS = 5;
+const SOCIAL_STATE_COOKIE = 'google_oauth_state';
+const OAUTH_LOGIN_CODE_TTL_MS = 2 * 60 * 1000;
 
 const hashRegistrationCode = (email, code) => createHmac('sha256', process.env.JWT_SECRET)
   .update(`${email}:${code}`)
@@ -58,6 +61,30 @@ const getSocialRedirectUri = (provider) =>
 const createSocialState = (provider) =>
   jwt.sign({ provider, nonce: randomBytes(18).toString('hex') }, process.env.JWT_SECRET, { expiresIn: '10m' });
 
+const getSocialStateCookie = (state, maxAge) => (
+  `${SOCIAL_STATE_COOKIE}=${encodeURIComponent(state)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+  + (process.env.NODE_ENV === 'production' || process.env.VERCEL ? '; Secure' : '')
+);
+
+const readSocialStateCookie = (cookieHeader = '') => {
+  const cookie = cookieHeader.split(';').map((part) => part.trim())
+    .find((part) => part.startsWith(`${SOCIAL_STATE_COOKIE}=`));
+  if (!cookie) return '';
+  try {
+    return decodeURIComponent(cookie.slice(SOCIAL_STATE_COOKIE.length + 1));
+  } catch {
+    return '';
+  }
+};
+
+const matchesSocialState = (expected, actual) => {
+  const expectedBuffer = Buffer.from(expected);
+  const actualBuffer = Buffer.from(actual);
+  return expectedBuffer.length > 0
+    && expectedBuffer.length === actualBuffer.length
+    && timingSafeEqual(expectedBuffer, actualBuffer);
+};
+
 const verifySocialState = (provider, state) => {
   try {
     const payload = jwt.verify(state, process.env.JWT_SECRET);
@@ -86,7 +113,7 @@ const completeSocialLogin = async ({ email, name, provider }) => {
   user.loginHistory = user.loginHistory.slice(-50);
   await user.save();
   await recordUserActivity(user._id, 'signed_in', `${provider} sign-in`);
-  return { token: createToken(user), user: publicUser(user) };
+  return { userId: user._id };
 };
 
 export const getSocialAuthConfig = (_req, res) =>
@@ -100,20 +127,25 @@ export const startGoogleAuth = (req, res) => {
     return res.redirect(`${getSocialClientUrl()}/login?oauthError=Google%20sign-in%20is%20not%20configured%20yet.`);
   }
   const redirectUri = getSocialRedirectUri('google');
+  const state = createSocialState('google');
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: 'code',
     scope: 'openid email profile',
-    state: createSocialState('google'),
+    state,
     prompt: 'select_account',
   });
+  res.setHeader('Set-Cookie', getSocialStateCookie(state, 10 * 60));
   return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
 };
 
 export const googleAuthCallback = async (req, res) => {
   try {
-    if (!verifySocialState('google', req.query.state)) {
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const expectedState = readSocialStateCookie(req.headers.cookie);
+    res.setHeader('Set-Cookie', getSocialStateCookie('', 0));
+    if (!matchesSocialState(expectedState, state) || !verifySocialState('google', state)) {
       return res.redirect(`${getSocialClientUrl()}/login?oauthError=The%20Google%20sign-in%20request%20expired.`);
     }
     if (req.query.error || !req.query.code) {
@@ -142,13 +174,44 @@ export const googleAuthCallback = async (req, res) => {
     }
     const result = await completeSocialLogin({ email: profile.email, name: profile.name || 'Google Customer', provider: 'Google' });
     if (result.error) return res.redirect(`${getSocialClientUrl()}/login?oauthError=${encodeURIComponent(result.error)}`);
+    const code = randomBytes(32).toString('hex');
+    await OAuthLoginChallenge.create({
+      codeHash: createHash('sha256').update(code).digest('hex'),
+      user: result.userId,
+      expiresAt: new Date(Date.now() + OAUTH_LOGIN_CODE_TTL_MS),
+    });
     const callbackUrl = new URL('/oauth/callback', getSocialClientUrl());
-    callbackUrl.searchParams.set('token', result.token);
-    callbackUrl.searchParams.set('user', JSON.stringify(result.user));
+    callbackUrl.hash = new URLSearchParams({ code }).toString();
     return res.redirect(callbackUrl.toString());
   } catch (error) {
     console.error('Google OAuth callback failed:', error.code || error.message);
     return res.redirect(`${getSocialClientUrl()}/login?oauthError=Google%20sign-in%20could%20not%20be%20completed.`);
+  }
+};
+
+export const exchangeGoogleLoginCode = async (req, res, next) => {
+  try {
+    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+    if (!/^[a-f0-9]{64}$/i.test(code)) {
+      return res.status(401).json({ message: 'Social sign-in could not be completed. Please try again.' });
+    }
+
+    const challenge = await OAuthLoginChallenge.findOneAndDelete({
+      codeHash: createHash('sha256').update(code).digest('hex'),
+      expiresAt: { $gt: new Date() },
+    });
+    if (!challenge) {
+      return res.status(401).json({ message: 'Social sign-in could not be completed. Please try again.' });
+    }
+
+    const user = await User.findById(challenge.user).select('-password');
+    if (!user || !user.isActive || user.isArchived) {
+      return res.status(403).json({ message: 'This account is inactive. Contact the store administrator.' });
+    }
+
+    return res.status(200).json({ token: createToken(user), user: publicUser(user) });
+  } catch (error) {
+    return next(error);
   }
 };
 
