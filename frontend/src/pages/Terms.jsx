@@ -1,4 +1,4 @@
-import { CreditCard, PackageCheck, ShieldCheck, Truck } from 'lucide-react'
+import { ArrowLeft, CreditCard, PackageCheck, ShieldCheck, Truck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
 
@@ -46,7 +46,10 @@ const Terms = () => (
           <h1>Terms & <em>conditions.</em></h1>
           <p>Clear, straightforward information about shopping with us and using this website.</p>
         </div>
-        <span className="terms-updated">Last updated · 8 December 2026</span>
+        <div className="terms-hero-meta">
+          <Link className="terms-shop-button" to="/#shop"><ArrowLeft size={14} /> Back to shop</Link>
+          <span className="terms-updated">Last updated · 8 December 2026</span>
+        </div>
       </header>
 
       <section className="terms-ribbons" aria-label="Our shopping terms">

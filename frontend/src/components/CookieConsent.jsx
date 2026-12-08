@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Cookie, ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { apiRequest } from '../lib/api'
@@ -44,17 +44,38 @@ const getVisitorId = () => {
 
 const CookieConsent = () => {
   const [visible, setVisible] = useState(() => !hasCurrentPreference())
+  const [isExiting, setIsExiting] = useState(false)
   const [savingChoice, setSavingChoice] = useState('')
   const [error, setError] = useState('')
+  const exitTimer = useRef(null)
 
   useEffect(() => {
     const openSettings = () => {
+      if (exitTimer.current) window.clearTimeout(exitTimer.current)
+      exitTimer.current = null
+      setIsExiting(false)
       setError('')
       setVisible(true)
     }
     window.addEventListener('dhaaga:open-cookie-settings', openSettings)
-    return () => window.removeEventListener('dhaaga:open-cookie-settings', openSettings)
+    return () => {
+      window.removeEventListener('dhaaga:open-cookie-settings', openSettings)
+      if (exitTimer.current) window.clearTimeout(exitTimer.current)
+    }
   }, [])
+
+  const dismissBanner = () => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setVisible(false)
+      return
+    }
+    setIsExiting(true)
+    exitTimer.current = window.setTimeout(() => {
+      setVisible(false)
+      setIsExiting(false)
+      exitTimer.current = null
+    }, 460)
+  }
 
   const saveChoice = async (choice) => {
     setSavingChoice(choice)
@@ -66,7 +87,7 @@ const CookieConsent = () => {
         body: { visitorId, choice, policyVersion: POLICY_VERSION },
       })
       localStorage.setItem(CONSENT_KEY, JSON.stringify({ choice, policyVersion: POLICY_VERSION }))
-      setVisible(false)
+      dismissBanner()
     } catch (requestError) {
       console.error('Unable to save the cookie preference:', requestError)
       setError(requestError.status === 409
@@ -80,7 +101,7 @@ const CookieConsent = () => {
   if (!visible) return null
 
   return (
-    <section className="cookie-consent-banner" aria-label="Cookie preferences">
+    <section className={`cookie-consent-banner${isExiting ? ' is-exiting' : ''}`} aria-label="Cookie preferences">
       <div className="cookie-consent-icon" aria-hidden="true"><Cookie size={22} /></div>
       <div className="cookie-consent-copy">
         <p className="eyebrow">Your privacy, your choice</p>
@@ -96,7 +117,7 @@ const CookieConsent = () => {
         <button
           className="cookie-consent-accept"
           type="button"
-          disabled={Boolean(savingChoice)}
+          disabled={Boolean(savingChoice) || isExiting}
           onClick={() => saveChoice('accepted')}
         >
           <ShieldCheck size={16} />
@@ -105,7 +126,7 @@ const CookieConsent = () => {
         <button
           className="cookie-consent-deny"
           type="button"
-          disabled={Boolean(savingChoice)}
+          disabled={Boolean(savingChoice) || isExiting}
           onClick={() => saveChoice('denied')}
         >
           {savingChoice === 'denied' ? 'Saving…' : 'Deny optional'}

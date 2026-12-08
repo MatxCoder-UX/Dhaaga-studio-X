@@ -6900,6 +6900,25 @@ button:focus-visible,
   letter-spacing: .06em;
   box-shadow: 0 5px 16px rgba(58, 37, 73, .05);
 }
+.terms-hero-meta { display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-end; gap: 11px; }
+.terms-shop-button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #e8dceb;
+  border-radius: 999px;
+  padding: 0 13px;
+  background: linear-gradient(145deg, #fff, #f8f2f8);
+  color: #774681;
+  font-size: 9px;
+  font-weight: 750;
+  text-decoration: none;
+  box-shadow: 0 4px 11px rgba(58, 37, 73, .06), inset 0 1px 0 #fff;
+  transition: border-color .18s ease, background .18s ease, color .18s ease, box-shadow .18s ease;
+}
+.terms-shop-button:hover { border-color: #d3b2d8; background: #f7edf8; color: #9c4a91; box-shadow: 0 6px 14px rgba(95, 55, 107, .1); }
+.terms-shop-button:focus-visible { outline: 2px solid #9c4a91; outline-offset: 3px; }
 .terms-ribbons { display: grid; gap: 22px; perspective: 1100px; }
 .terms-ribbon {
   position: relative;
@@ -6990,24 +7009,25 @@ button:focus-visible,
   bottom: 20px;
   left: 20px;
   display: grid;
-  width: min(1000px, calc(100% - 40px));
-  grid-template-columns: 48px minmax(0, 1fr) auto;
+  width: min(840px, calc(100% - 40px));
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 18px;
+  gap: 13px;
   margin: 0 auto;
   border: 1px solid rgba(225, 209, 229, .95);
   border-radius: 19px;
-  padding: 20px 22px;
+  padding: 14px 17px;
   background: rgba(255, 253, 255, .97);
   color: #3a3040;
   box-shadow: 0 20px 55px rgba(45, 28, 54, .23), 0 4px 13px rgba(45, 28, 54, .1), inset 0 1px 0 #fff;
   backdrop-filter: blur(16px);
   animation: cookie-consent-arrive .3s cubic-bezier(.2,.8,.2,1) both;
 }
+.cookie-consent-banner.is-exiting { pointer-events: none; animation: cookie-consent-exit .46s cubic-bezier(.45,0,.8,.55) forwards; }
 .cookie-consent-icon {
   display: grid;
-  width: 45px;
-  height: 45px;
+  width: 38px;
+  height: 38px;
   place-items: center;
   border: 1px solid #eadbed;
   border-radius: 14px;
@@ -7017,24 +7037,24 @@ button:focus-visible,
 }
 .cookie-consent-copy { min-width: 0; }
 .cookie-consent-copy .eyebrow { font-size: 8px; letter-spacing: .14em; }
-.cookie-consent-copy h2 { margin: 4px 0; color: #342a39; font-family: var(--serif); font-size: 23px; font-weight: 500; line-height: 1.1; }
-.cookie-consent-copy > p:not(.eyebrow) { margin: 0; color: #716877; font-size: 9px; line-height: 1.65; }
-.cookie-consent-copy > a { display: inline-block; margin-top: 6px; color: #87508d; font-size: 8px; font-weight: 750; text-decoration: underline; text-underline-offset: 3px; }
+.cookie-consent-copy h2 { margin: 3px 0; color: #342a39; font-family: var(--serif); font-size: 19px; font-weight: 500; line-height: 1.1; }
+.cookie-consent-copy > p:not(.eyebrow) { margin: 0; color: #716877; font-size: 8px; line-height: 1.55; }
+.cookie-consent-copy > a { display: inline-block; margin-top: 4px; color: #87508d; font-size: 7px; font-weight: 750; text-decoration: underline; text-underline-offset: 3px; }
 .cookie-consent-copy > a:focus-visible,
 .footer-cookie-settings:focus-visible { outline: 2px solid #aa5a9e; outline-offset: 3px; }
 .cookie-consent-copy .cookie-consent-error { margin-top: 5px; color: #a33245; font-size: 9px; font-weight: 650; }
-.cookie-consent-actions { display: grid; min-width: 147px; gap: 8px; }
+.cookie-consent-actions { display: grid; min-width: 126px; gap: 6px; }
 .cookie-consent-actions button {
   display: flex;
-  min-height: 39px;
+  min-height: 33px;
   align-items: center;
   justify-content: center;
   gap: 7px;
   border: 1px solid transparent;
   border-radius: 9px;
-  padding: 0 12px;
+  padding: 0 9px;
   font: inherit;
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 750;
   cursor: pointer;
   transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease;
@@ -7046,16 +7066,21 @@ button:focus-visible,
 .cookie-consent-accept:hover:not(:disabled) { box-shadow: 0 6px 0 #57316f, 0 11px 17px rgba(82, 45, 101, .24), inset 0 1px 0 rgba(255,255,255,.3); }
 .cookie-consent-deny { border-color: #e4dbe8 !important; background: #fff; color: #5c5060; box-shadow: 0 3px 8px rgba(64, 46, 70, .06); }
 .cookie-consent-deny:hover:not(:disabled) { background: #f8f3f9; }
-@keyframes cookie-consent-arrive { from { opacity: 0; transform: translateY(14px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes cookie-consent-arrive { from { opacity: 0; transform: translateY(10px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes cookie-consent-exit { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(120vw); } }
 
 .footer-links .footer-cookie-settings {
   position: relative;
+  display: inline-flex;
+  min-height: 0;
+  align-items: center;
   border: 0;
   padding: 0;
+  line-height: 1.4;
   background: transparent;
   color: rgba(247, 240, 232, .8);
   font: inherit;
-  font-size: 10px;
+  font-size: 9px;
   text-align: left;
   cursor: pointer;
   transition: color .18s ease;
@@ -7101,6 +7126,7 @@ button:focus-visible,
 @media (max-width: 760px) {
   .terms-page { width: calc(100% - 36px); padding-top: 40px; }
   .terms-hero { align-items: flex-start; flex-direction: column; gap: 16px; margin-bottom: 30px; }
+  .terms-hero-meta { align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
   .terms-hero h1 { font-size: clamp(45px, 11vw, 68px); }
   .terms-ribbons { gap: 15px; }
   .terms-ribbon, .terms-ribbon-1, .terms-ribbon-2, .terms-ribbon-3, .terms-ribbon-4 { width: 100%; min-height: 160px; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; border-radius: 18px 34px 18px 34px; padding: 20px; }
@@ -7111,11 +7137,11 @@ button:focus-visible,
   .terms-ribbon p { font-size: 9px; }
   .terms-detail-grid { grid-template-columns: 1fr; gap: 12px; margin-top: 25px; }
   .terms-detail-card { min-height: 0; padding: 21px; }
-  .cookie-consent-banner { right: 12px; bottom: 12px; left: 12px; width: calc(100% - 24px); grid-template-columns: 40px minmax(0, 1fr); gap: 12px; border-radius: 16px; padding: 15px; }
-  .cookie-consent-icon { width: 39px; height: 39px; border-radius: 12px; }
-  .cookie-consent-copy h2 { font-size: 21px; }
+  .cookie-consent-banner { right: 12px; bottom: 12px; left: 12px; width: calc(100% - 24px); grid-template-columns: 34px minmax(0, 1fr); gap: 10px; border-radius: 15px; padding: 12px 13px; }
+  .cookie-consent-icon { width: 34px; height: 34px; border-radius: 11px; }
+  .cookie-consent-copy h2 { font-size: 18px; }
   .cookie-consent-actions { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 9px; }
-  .cookie-consent-actions button { min-height: 42px; }
+  .cookie-consent-actions button { min-height: 36px; }
   .cookie-consent-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 430px) {
@@ -7125,9 +7151,9 @@ button:focus-visible,
   .terms-ribbon-icon { top: 12px; right: 12px; width: 32px; height: 32px; }
   .terms-ribbon-copy { padding-right: 24px; }
   .terms-ribbon h2 { font-size: 21px; }
-  .cookie-consent-banner { grid-template-columns: 32px minmax(0, 1fr); gap: 9px; padding: 12px; }
-  .cookie-consent-icon { width: 32px; height: 32px; border-radius: 10px; }
-  .cookie-consent-icon svg { width: 18px; height: 18px; }
+  .cookie-consent-banner { grid-template-columns: 29px minmax(0, 1fr); gap: 8px; padding: 10px; }
+  .cookie-consent-icon { width: 29px; height: 29px; border-radius: 9px; }
+  .cookie-consent-icon svg { width: 16px; height: 16px; }
   .cookie-consent-copy .eyebrow { font-size: 7px; }
   .cookie-consent-copy h2 { font-size: 19px; }
   .cookie-consent-copy > p:not(.eyebrow) { font-size: 8px; }
@@ -7135,6 +7161,7 @@ button:focus-visible,
 }
 @media (prefers-reduced-motion: reduce) {
   .terms-ribbon, .terms-detail-card, .cookie-consent-banner,
+  .terms-shop-button,
   .cookie-consent-actions button, .footer-links .footer-cookie-settings,
   .footer-links .footer-cookie-settings::after { animation: none; transition: none; }
   .terms-ribbon:hover, .cookie-consent-actions button:hover:not(:disabled) { transform: none; }
