@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Cropper from 'react-easy-crop'
 import { ImagePlus, Link2, LoaderCircle, RotateCcw, Upload, X } from 'lucide-react'
 import { apiUpload, resolveMediaUrl } from '../lib/api'
@@ -47,6 +48,16 @@ const ImageCropUploader = ({
   const [pixelCrop, setPixelCrop] = useState(null)
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
+
+  useEffect(() => {
+    if (!imageSource) return undefined
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [imageSource])
 
   const selectImage = (event) => {
     const file = event.target.files?.[0]
@@ -107,7 +118,7 @@ const ImageCropUploader = ({
         <small>JPG · PNG · WebP · AVIF, up to 8 MB</small>
       </div>
       {error && !imageSource && <FeedbackMessage message={error} onDismiss={() => setError('')} className="form-error image-upload-error" />}
-      {imageSource && (
+      {imageSource && createPortal(
         <div className="crop-dialog-backdrop">
           <section className="crop-dialog" role="dialog" aria-modal="true" aria-label={`Crop ${label.toLowerCase()}`}>
             <header><span><ImagePlus size={16} /> Crop {label}</span><button type="button" className="icon-button" disabled={uploading} onClick={closeCrop} aria-label="Close crop dialog"><X size={18} /></button></header>
@@ -126,7 +137,8 @@ const ImageCropUploader = ({
             {error && imageSource && <FeedbackMessage message={error} onDismiss={() => setError('')} className="form-error" />}
             <footer><button type="button" className="secondary-button" disabled={uploading} onClick={closeCrop}>Cancel</button><button type="button" className="primary-button" disabled={uploading} onClick={uploadCrop}>{uploading ? <><LoaderCircle className="spin" size={15} /> Uploading…</> : 'Use this crop'}</button></footer>
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )
