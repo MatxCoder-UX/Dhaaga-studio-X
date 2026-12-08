@@ -6,6 +6,8 @@ import {
   isReservedExampleEmailAddress,
   normalizeSmtpPassword,
   renderOrderInvoiceEmail,
+  resolveMailFromAddress,
+  sendMailToRecipient,
 } from '../services/emailService.js'
 
 const sampleOrder = {
@@ -69,6 +71,41 @@ test('requires SMTP to accept the verification email recipient', () => {
   assert.throws(
     () => assertRecipientAccepted({ accepted: [], rejected: ['customer@example.com'] }, 'customer@example.com'),
     { code: 'EENVELOPE' },
+  )
+})
+
+test('requires SMTP to accept order email recipients before reporting success', async () => {
+  const acceptedTransporter = {
+    sendMail: async () => ({ accepted: ['customer@example.com'] }),
+  }
+  const rejectedTransporter = {
+    sendMail: async () => ({ accepted: [], rejected: ['customer@example.com'] }),
+  }
+
+  await assert.doesNotReject(sendMailToRecipient(
+    acceptedTransporter,
+    { to: 'customer@example.com' },
+    'customer@example.com',
+  ))
+  await assert.rejects(sendMailToRecipient(
+    rejectedTransporter,
+    { to: 'customer@example.com' },
+    'customer@example.com',
+  ), { code: 'EENVELOPE' })
+})
+
+test('uses the authenticated Gmail account when configured sender does not match', () => {
+  assert.equal(
+    resolveMailFromAddress('orders@another.example', 'shop@gmail.com', 'smtp.gmail.com'),
+    'shop@gmail.com',
+  )
+  assert.equal(
+    resolveMailFromAddress('Dhaaga Studio <shop@gmail.com>', 'shop@gmail.com', 'smtp.gmail.com'),
+    'shop@gmail.com',
+  )
+  assert.equal(
+    resolveMailFromAddress('orders@another.example', 'shop@example.com', 'mail.example.com'),
+    'orders@another.example',
   )
 })
 
