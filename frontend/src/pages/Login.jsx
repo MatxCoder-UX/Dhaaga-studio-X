@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Mail, ShieldCheck } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
 import AppLoader from '../components/AppLoader'
@@ -37,7 +37,7 @@ const Login = () => {
     const expiresAt = Date.parse(data.expiresAt || '')
     const seconds = Number.isFinite(expiresAt)
       ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000))
-      : data.retryAfterSeconds || 60
+      : data.retryAfterSeconds || 180
     setResendCooldown(seconds)
   }
 
@@ -82,7 +82,7 @@ const Login = () => {
         setVerificationCode('')
         setActiveCodeChannel('email')
         startOtpCountdown(data)
-        setNotice(data.message)
+        setNotice('')
       } else if (isRegistering) {
         const data = await verifyRegistration({ email: form.email, code: verificationCode })
         setIsRegistering(false)
@@ -123,7 +123,7 @@ const Login = () => {
       setVerificationCode('')
       setActiveCodeChannel('email')
       startOtpCountdown(data)
-      setNotice(data.message)
+      setNotice('')
     } catch (requestError) {
       setError(requestError.message)
       if (requestError.retryAfterSeconds) setResendCooldown(requestError.retryAfterSeconds)
@@ -178,6 +178,15 @@ const Login = () => {
           <p className="eyebrow">{isRegistering ? 'Join Dhaaga Studio' : 'Welcome back'}</p>
           <h1>{isRegistering ? 'Make your style yours.' : 'Good to see you again.'}</h1>
           <p className="auth-intro">{isRegistering ? 'Create an account to place your order and keep track of every delivery.' : 'Sign in to continue to your order.'}</p>
+          {isRegistering && otpSent && activeCodeChannel === 'email' && (
+            <div className="registration-email-notice" role="status" aria-live="polite">
+              <span className="registration-email-notice-icon" aria-hidden="true"><Mail size={19} /></span>
+              <div>
+                <strong>Check your email</strong>
+                <p>We sent a code to {form.email}. Check your Inbox. If you can’t find it, check Spam/Junk and mark it “Not spam”. Your code expires in 3 minutes.</p>
+              </div>
+            </div>
+          )}
           {error && <p className="form-error" role="alert">{error}</p>}
           {notice && <p className="form-notice" role="status">{notice}</p>}
           <div className="social-signin" aria-label="Social sign-in options">

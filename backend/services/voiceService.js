@@ -24,7 +24,7 @@ export const placeRegistrationCall = async ({ phoneNumber, code }) => {
     process.env.TWILIO_AUTH_TOKEN.trim(),
   );
   const spokenCode = code.split('').join(', ');
-  const speech = `Your Dhaaga Studio verification code is ${spokenCode}. I repeat, ${spokenCode}. It expires in one minute.`;
+  const speech = `Your Dhaaga Studio verification code is ${spokenCode}. I repeat, ${spokenCode}. It expires in three minutes.`;
 
   await client.calls.create({
     to: phoneNumber,

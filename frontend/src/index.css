@@ -434,6 +434,52 @@ img { display: block; max-width: 100%; }
 .form-submit { width: 100%; margin-top: 3px; }
 .form-stack input:disabled { cursor: not-allowed; background: #f1f0eb; color: #77796f; }
 .form-notice { margin: 15px 0 0; border: 1px solid #cbd9c3; padding: 11px 13px; background: #f1f5ee; color: #516344; font-size: 10px; line-height: 1.6; }
+.registration-email-notice,
+.confirmation-email-notice {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(119, 137, 103, .32);
+  border-radius: 16px;
+  padding: 15px;
+  background: linear-gradient(145deg, #fffefa, #eef3e9);
+  box-shadow: 0 14px 26px rgba(48, 61, 46, .12), inset 0 1px 0 rgba(255, 255, 255, .95);
+  transform: perspective(900px) rotateX(.6deg);
+}
+.registration-email-notice { margin-top: 18px; }
+.registration-email-notice::before,
+.confirmation-email-notice::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, #51684a, #a5b88e 58%, #d7b783);
+  content: "";
+}
+.registration-email-notice-icon,
+.confirmation-email-notice-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid rgba(83, 101, 73, .2);
+  border-radius: 12px;
+  background: linear-gradient(145deg, #fffefa, #e1ead9);
+  color: #4b6144;
+  box-shadow: 0 7px 13px rgba(53, 68, 50, .14), inset 0 1px 0 #fff;
+  transform: translateZ(12px) rotate(-4deg);
+}
+.registration-email-notice strong,
+.confirmation-email-notice strong { display: block; color: #344333; font-size: 11px; }
+.registration-email-notice p,
+.confirmation-email-notice p { margin: 5px 0 0; color: #5e665a; font-size: 10px; line-height: 1.65; overflow-wrap: anywhere; }
+.confirmation-email-notice { margin-top: 20px; }
+.confirmation-email-notice.is-warning { border-color: rgba(153, 90, 72, .3); background: linear-gradient(145deg, #fffefa, #f8ece7); }
+.confirmation-email-notice.is-warning::before { background: linear-gradient(90deg, #995a48, #d6a18b 58%, #e8cdbf); }
+.confirmation-email-notice.is-warning .confirmation-email-notice-icon { border-color: rgba(153, 90, 72, .2); background: linear-gradient(145deg, #fffefa, #f2dfd7); color: #995a48; }
+.confirmation-email-notice.is-warning strong { color: #7e4437; }
 .otp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 13px; margin-top: -5px; }
 .otp-actions span { flex: 1; color: #85867d; font-size: 9px; }
 .otp-actions button { border: 0; padding: 4px 0; background: transparent; color: var(--olive); font-size: 9px; font-weight: 700; }
@@ -623,9 +669,6 @@ img { display: block; max-width: 100%; }
 .confirmation-item small { display: block; margin-top: 3px; color: #69775f; font-size: 9px; }
 .confirmation-delivery-details, .order-address-note { display: flex; flex-direction: column; gap: 5px; margin-top: 15px; border-top: 1px solid var(--line); padding-top: 13px; color: #77796f; font-size: 10px; line-height: 1.5; }
 .confirmation-delivery-details strong, .order-address-note strong { color: #41463d; }
-.confirmation-email-success, .confirmation-email-warning { margin: 15px 0 0; font-size: 10px; line-height: 1.6; }
-.confirmation-email-success { color: #526444; }
-.confirmation-email-warning { color: #995a48; }
 .order-payment-note { display: flex; justify-content: space-between; gap: 10px; margin-top: 15px; border-top: 1px solid var(--line); padding-top: 13px; color: #77796f; font-size: 9px; text-transform: capitalize; }
 .payment-status-pill { width: fit-content; border-radius: 999px; padding: 4px 8px; font-size: 8px; text-transform: capitalize; }
 .payment-status-pending { background: #f7efdc; color: #91723d; }

@@ -5,6 +5,7 @@ import {
   getEmailErrorMessage,
   isReservedExampleEmailAddress,
   normalizeSmtpPassword,
+  renderRegistrationEmail,
   renderOrderInvoiceEmail,
   resolveMailFromAddress,
   sendMailToRecipient,
@@ -107,6 +108,15 @@ test('uses the authenticated Gmail account when configured sender does not match
     resolveMailFromAddress('orders@another.example', 'shop@example.com', 'mail.example.com'),
     'orders@another.example',
   )
+})
+
+test('renders registration emails without external images or links', () => {
+  const html = renderRegistrationEmail({ name: '<Customer>', code: '<123456>' })
+
+  assert.match(html, /Hello &lt;Customer&gt;/)
+  assert.match(html, /&lt;123456&gt;/)
+  assert.match(html, /expires in 3 minutes/i)
+  assert.doesNotMatch(html, /<(?:img|a)\b|\b(?:src|href)=/i)
 })
 
 test('does not expose raw SMTP error messages', () => {

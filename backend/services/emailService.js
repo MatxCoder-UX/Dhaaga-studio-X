@@ -141,6 +141,8 @@ const emailShell = ({ preheader, content, invoiceNumber }) => {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#f3f0e8;font-family:Arial,Helvetica,sans-serif;color:#343a32"><div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escapeHtml(preheader)}</div><table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#f3f0e8" style="width:100%;background:#f3f0e8"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="620" border="0" cellspacing="0" cellpadding="0" style="width:100%;max-width:620px;border:1px solid #e4e0d5;background:#fffefa">${masthead}${content}<tr><td align="center" bgcolor="#f8f6f0" style="padding:20px 28px;background:#f8f6f0;border-top:1px solid #e9e5db"><p style="margin:0;color:#465342;font-family:Georgia,'Times New Roman',serif;font-size:13px;font-weight:bold;letter-spacing:2px">DHAAGA STUDIO</p><p style="margin:7px 0 0;color:#77796f;font-size:11px;line-height:1.6">Thoughtfully selected style, sent with care.</p><p style="margin:9px 0 0;color:#929187;font-size:10px;line-height:1.5">This is an automated email from Dhaaga Studio.</p></td></tr></table></td></tr></table></body></html>`
 }
 
+export const renderRegistrationEmail = ({ name, code }) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:24px;background:#f3f0e8;font-family:Arial,Helvetica,sans-serif;color:#343a32"><main style="max-width:520px;margin:0 auto;padding:28px;background:#fffefa;border:1px solid #e4e0d5"><p style="margin:0 0 24px;color:#465342;font-family:Georgia,'Times New Roman',serif;font-size:16px;font-weight:bold;letter-spacing:3px">DHAAGA STUDIO</p><p style="margin:0;color:#a1784e;font-size:10px;font-weight:bold;letter-spacing:2px">ACCOUNT SECURITY</p><h1 style="margin:12px 0;color:#30392f;font-family:Georgia,'Times New Roman',serif;font-size:25px;font-weight:400">Verify your email</h1><p style="margin:0;color:#6e7167;font-size:14px;line-height:1.7">Hello ${escapeHtml(name)}, enter this code to finish creating your Dhaaga Studio account.</p><p style="margin:24px 0;padding:18px;text-align:center;background:#f1f2eb;border:1px solid #e4e7dc;color:#374535;font-size:28px;font-weight:bold;letter-spacing:8px">${escapeHtml(code)}</p><p style="margin:0;color:#85867d;font-size:12px;line-height:1.7">This code expires in 3 minutes. If you did not request it, you can safely ignore this email.</p></main></body></html>`
+
 export const sendAdminTestEmail = async (email) => {
   const mailTransporter = createTransporter()
   await sendMailToRecipient(mailTransporter, {
@@ -251,18 +253,12 @@ export const sendComplaintReplyEmail = async ({ complaint, reply }) => {
 
 export const sendRegistrationEmail = async ({ email, name, code }) => {
   const transporter = createTransporter()
-  const safeName = escapeHtml(name);
-  const safeCode = escapeHtml(code)
-
   await sendMailToRecipient(transporter, {
     from: getMailFrom(),
     to: email,
     subject: 'Your Dhaaga Studio verification code',
-    text: `Hello ${name},\n\nYour Dhaaga Studio verification code is ${code}. It expires in 1 minute. If you did not request this code, you can ignore this email.`,
-    html: emailShell({
-      preheader: 'Your Dhaaga Studio email verification code is inside.',
-      content: `<tr><td style="padding:32px 30px 34px"><p style="margin:0;color:#a1784e;font-size:10px;font-weight:bold;letter-spacing:2px">ACCOUNT SECURITY</p><h1 style="margin:13px 0 9px;color:#30392f;font-family:Georgia,'Times New Roman',serif;font-size:27px;font-weight:400;line-height:1.25">Verify your email</h1><p style="margin:0;color:#6e7167;font-size:14px;line-height:1.7">Hello ${safeName}, enter this code to finish creating your Dhaaga Studio account.</p><table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#f1f2eb" style="margin-top:24px;background:#f1f2eb;border:1px solid #e4e7dc"><tr><td align="center" style="padding:20px 12px"><p style="margin:0 0 8px;color:#69715f;font-size:9px;font-weight:bold;letter-spacing:2px">YOUR VERIFICATION CODE</p><p style="margin:0;color:#374535;font-size:30px;font-weight:bold;letter-spacing:8px">${safeCode}</p></td></tr></table><p style="margin:19px 0 0;color:#85867d;font-size:12px;line-height:1.7">This code expires in 1 minute. If you did not request it, you can safely ignore this email.</p></td></tr>`,
-    }),
+    text: `Hello ${name},\n\nYour Dhaaga Studio verification code is ${code}. It expires in 3 minutes. If you did not request this code, you can ignore this email.`,
+    html: renderRegistrationEmail({ name, code }),
   }, email)
 };
 

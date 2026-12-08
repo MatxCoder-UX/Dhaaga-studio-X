@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PackageCheck } from 'lucide-react'
+import { Mail, PackageCheck } from 'lucide-react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import OrderInvoice from '../components/OrderInvoice'
 import StoreLayout from '../components/StoreLayout'
@@ -82,11 +82,15 @@ const OrderConfirmation = () => {
             >
               {paymentState && <p className="order-invoice-notice">Gateway status · {paymentState.replace(/_/g, ' ').toLowerCase()}</p>}
               {emailNotifications && (
-                <p className={emailNotifications.customerSent ? 'confirmation-email-success' : 'confirmation-email-warning'} role="status">
-                  {emailNotifications.customerSent
-                    ? `Your order receipt was submitted to ${emailNotifications.customerRecipient || 'your account email'}.`
-                    : `Your order is saved, but the confirmation email was not sent. ${emailNotifications.customerError || 'Please contact the store.'}`}
-                </p>
+                <div className={`confirmation-email-notice ${emailNotifications.customerSent ? 'is-sent' : 'is-warning'}`} role="status" aria-live="polite">
+                  <span className="confirmation-email-notice-icon" aria-hidden="true"><Mail size={19} /></span>
+                  <div>
+                    <strong>{emailNotifications.customerSent ? 'Order email update' : 'Email not sent'}</strong>
+                    <p>{emailNotifications.customerSent
+                      ? `We submitted your order details to ${emailNotifications.customerRecipient || 'your account email'}. Check your Inbox; if it is missing, check Spam/Junk and mark it “Not spam”.`
+                      : `Your order is saved, but its email could not be sent. ${emailNotifications.customerError || 'Please contact the store.'}`}</p>
+                  </div>
+                </div>
               )}
               {error && <p className="form-error" role="alert">{error}</p>}
             </OrderInvoice>

@@ -10,7 +10,7 @@ import { getEmailErrorMessage, isEmailConfigured, logEmailError, sendRegistratio
 import { recordUserActivity } from '../services/userActivityService.js';
 import { isVoiceConfigured, placeRegistrationCall } from '../services/voiceService.js';
 
-const REGISTRATION_CODE_TTL_MS = 60 * 1000;
+const REGISTRATION_CODE_TTL_MS = 3 * 60 * 1000;
 const REGISTRATION_CODE_RESEND_MS = 60 * 1000;
 const REGISTRATION_CHALLENGE_RETENTION_MS = 30 * 60 * 1000;
 const REGISTRATION_VOICE_CALL_COOLDOWN_MS = 60 * 1000;
@@ -227,7 +227,7 @@ export const sendRegistrationCode = async (req, res, next) => {
     );
 
     return res.status(200).json({
-      message: `A verification code has been sent to ${email}. It expires in 1 minute.`,
+      message: `A verification code has been sent to ${email}. It expires in 3 minutes.`,
       retryAfterSeconds: REGISTRATION_CODE_RESEND_MS / 1000,
       expiresAt: codeExpiresAt.toISOString(),
     });
@@ -311,7 +311,7 @@ export const callRegistrationCode = async (req, res, next) => {
     );
 
     return res.status(200).json({
-      message: 'A new verification code is being called to your phone. It expires in 1 minute.',
+      message: 'A new verification code is being called to your phone. It expires in 3 minutes.',
       expiresAt: codeExpiresAt.toISOString(),
       callRetryAfterSeconds: REGISTRATION_VOICE_CALL_COOLDOWN_MS / 1000,
     });
