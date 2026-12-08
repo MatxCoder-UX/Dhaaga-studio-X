@@ -3912,8 +3912,8 @@ button:focus-visible,
   transform: perspective(1400px) rotateX(1deg) rotateY(-.35deg) translateY(-4px);
   box-shadow: 0 22px 46px rgba(37, 45, 35, .16), inset 0 1px 0 rgba(255,255,255,.86);
 }
-#root button:not(.icon-button):not(.favorite-button):not(.mobile-menu-button):not(.product-dropdown-department):not(.product-nav-trigger):not(.quantity-control button):hover:not(:disabled),
-#root .primary-button:hover:not(:disabled),
+#root button:not(.icon-button):not(.favorite-button):not(.mobile-menu-button):not(.product-dropdown-department):not(.product-nav-trigger):not(.quantity-control button):not(.profile-save-button):hover:not(:disabled),
+#root .primary-button:hover:not(.profile-save-button):not(:disabled),
 #root .secondary-button:hover:not(:disabled) {
   transform: perspective(900px) translateY(-3px) rotateX(3deg) scale(1.025);
   box-shadow: 0 13px 24px rgba(48, 61, 46, .22);
@@ -7173,3 +7173,17 @@ button:focus-visible,
 }
 
 .admin-main .table-actions .small-action:hover:not(:disabled) { transform: none; }
+
+#root .profile-settings-card,
+#root .profile-settings-card:hover {
+  perspective: none;
+  transform: none;
+  transform-style: flat;
+}
+.profile-settings-card > .profile-save-button {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  line-height: 1.35;
+}
+.profile-settings-card > .profile-save-button:hover:not(:disabled) { transform: none; }
