@@ -7139,3 +7139,5 @@ button:focus-visible,
   .footer-links .footer-cookie-settings::after { animation: none; transition: none; }
   .terms-ribbon:hover, .cookie-consent-actions button:hover:not(:disabled) { transform: none; }
 }
+
+.admin-main .table-actions .small-action:hover:not(:disabled) { transform: none; }
