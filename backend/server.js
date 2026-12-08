@@ -211,6 +211,10 @@ app.use(async (_req, _res, next) => {
 });
 
 app.post('/api/payments/safepay/webhook', express.raw({ type: 'application/json' }), handleSafepayWebhook);
+app.use('/api/auth', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  return next();
+});
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -239,6 +243,12 @@ app.use((req, res) => {
 
 app.use((error, _req, res, _next) => {
   console.error('API request failed:', error);
+  if (error.type === 'entity.parse.failed') {
+    return res.status(400).json({ message: 'The request body must be valid JSON.' });
+  }
+  if (error.type === 'entity.too.large') {
+    return res.status(413).json({ message: 'The request body is too large.' });
+  }
   if (error.name === 'MulterError' || error.code === 'INVALID_IMAGE_TYPE' || error.code === 'INVALID_IMAGE_CONTENT') {
     const sizeLimit = process.env.VERCEL ? '4 MB' : '8 MB';
     return res.status(400).json({ message: error.code === 'LIMIT_FILE_SIZE' ? `Image must be ${sizeLimit} or smaller.` : error.message });
