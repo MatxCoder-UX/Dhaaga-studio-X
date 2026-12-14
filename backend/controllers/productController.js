@@ -74,6 +74,31 @@ export const readProductSizes = (value, existingSizes = []) => {
   return { value: normalizedSizes };
 };
 
+export const readProductImages = (value, existingImages = []) => {
+  const images = value === undefined ? existingImages : value;
+  if (!Array.isArray(images) || images.length > 8) {
+    return { error: 'Choose up to 8 valid product gallery images.' };
+  }
+
+  const normalizedImages = [];
+  const seenImages = new Set();
+  for (const image of images) {
+    if (typeof image !== 'string') {
+      return { error: 'Each gallery image must be a valid image URL or uploaded image.' };
+    }
+    const url = image.trim();
+    if (!url) continue;
+    if (url.length > 2048 || (!/^https?:\/\/\S+$/i.test(url) && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(url))) {
+      return { error: 'Each gallery image must be a valid image URL or uploaded image.' };
+    }
+    if (seenImages.has(url)) continue;
+    seenImages.add(url);
+    normalizedImages.push(url);
+  }
+
+  return { value: normalizedImages };
+};
+
 const readProduct = (body = {}, existingProduct = null) => {
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const description = typeof body.description === 'string' ? body.description.trim() : '';
@@ -99,9 +124,11 @@ const readProduct = (body = {}, existingProduct = null) => {
   const department = productDepartments.find(({ slug }) => slug === departmentSlug);
   const productColors = readProductColors(body.colors, existingProduct?.colors || []);
   const productSizes = readProductSizes(body.sizes, existingProduct?.sizes || []);
+  const productImages = readProductImages(body.images, existingProduct?.images || []);
 
   if (productColors.error) return { error: productColors.error };
   if (productSizes.error) return { error: productSizes.error };
+  if (productImages.error) return { error: productImages.error };
 
   if (!name || !description || !department || !category) {
     return { error: 'Product name, description, department, and subcategory are required.' };
@@ -166,6 +193,7 @@ const readProduct = (body = {}, existingProduct = null) => {
       category,
       brand: typeof body.brand === 'string' && body.brand.trim() ? body.brand.trim() : 'Dhaaga',
       imageUrl,
+      images: productImages.value,
       price: Math.round(price * 100) / 100,
       compareAtPrice: Math.round(compareAtPrice * 100) / 100,
       isHotSale,

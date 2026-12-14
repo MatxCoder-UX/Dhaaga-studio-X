@@ -60,6 +60,7 @@ const emptyProduct = {
   colors: [],
   sizes: '',
   imageUrl: '',
+  images: [],
   price: '',
   compareAtPrice: '',
   stock: '',
@@ -626,6 +627,7 @@ const AdminDashboard = () => {
       })),
       sizes: (product.sizes || []).join('\n'),
       imageUrl: product.imageUrl,
+      images: Array.isArray(product.images) ? [...product.images] : [],
       price: String(product.price),
       compareAtPrice: product.compareAtPrice ? String(product.compareAtPrice) : '',
       stock: String(product.stock),
@@ -662,6 +664,7 @@ const AdminDashboard = () => {
           price: Number(form.price),
           compareAtPrice: form.compareAtPrice ? Number(form.compareAtPrice) : 0,
           stock: Number(form.stock),
+          images: form.images,
           saleDiscountPercent: form.isHotSale ? Number(form.saleDiscountPercent) : 0,
           saleStartsAt: form.isHotSale ? new Date(form.saleStartsAt).toISOString() : '',
           saleEndsAt: form.isHotSale ? new Date(form.saleEndsAt).toISOString() : '',
@@ -1291,12 +1294,12 @@ const AdminDashboard = () => {
                         <svg className="dashboard-revenue-svg" viewBox="0 0 700 252" role="img" aria-label="Daily revenue for the last seven days">
                           <defs>
                             <linearGradient id="dashboard-revenue-fill" x1="0" x2="0" y1="0" y2="1">
-                              <stop offset="0%" stopColor="#ef4f88" stopOpacity=".28" />
-                              <stop offset="100%" stopColor="#935bd0" stopOpacity=".015" />
+                              <stop offset="0%" stopColor="#b88e2f" stopOpacity=".28" />
+                              <stop offset="100%" stopColor="#b88e2f" stopOpacity=".015" />
                             </linearGradient>
                             <linearGradient id="dashboard-revenue-line" x1="0" x2="1" y1="0" y2="0">
-                              <stop offset="0%" stopColor="#f04c91" />
-                              <stop offset="100%" stopColor="#8e5ee7" />
+                              <stop offset="0%" stopColor="#c49a42" />
+                              <stop offset="100%" stopColor="#8f6d25" />
                             </linearGradient>
                           </defs>
                           {[54, 96, 138, 180, 208].map((y) => <line className="dashboard-chart-gridline" key={y} x1="24" x2="676" y1={y} y2={y} />)}
@@ -2042,6 +2045,44 @@ const AdminDashboard = () => {
                   required
                 />
               </div>
+              <fieldset className="editor-wide product-gallery-editor">
+                <legend>Additional product images</legend>
+                <p>Add up to 8 extra angles. Customers can select these images on the product page.</p>
+                <div className="product-gallery-editor-list">
+                  {form.images.map((imageUrl, index) => (
+                    <div className="product-gallery-editor-item" key={`gallery-image-${index}`}>
+                      <ImageCropUploader
+                        value={imageUrl}
+                        onChange={(nextImageUrl) => setForm((current) => ({
+                          ...current,
+                          images: current.images.map((image, imageIndex) => imageIndex === index ? nextImageUrl : image),
+                        }))}
+                        uploadPath="/products/admin/image"
+                        label={`Gallery image ${index + 1}`}
+                      />
+                      <button
+                        className="product-gallery-remove"
+                        type="button"
+                        aria-label={`Remove gallery image ${index + 1}`}
+                        onClick={() => setForm((current) => ({
+                          ...current,
+                          images: current.images.filter((_, imageIndex) => imageIndex !== index),
+                        }))}
+                      >
+                        <Trash2 size={15} /> Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  className="secondary-button product-gallery-add"
+                  type="button"
+                  disabled={form.images.length >= 8}
+                  onClick={() => setForm((current) => ({ ...current, images: [...current.images, ''] }))}
+                >
+                  <Plus size={15} /> Add gallery image
+                </button>
+              </fieldset>
               <label>Price (PKR)<input type="number" min="1" step="1" required value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} /></label>
               <label>Compare-at price<input type="number" min="0" step="0.01" value={form.compareAtPrice} onChange={(event) => setForm({ ...form, compareAtPrice: event.target.value })} /></label>
               <label>Stock quantity<input type="number" min="0" step="1" required value={form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} /></label>

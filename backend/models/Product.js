@@ -44,6 +44,7 @@ const productSchema = new mongoose.Schema(
     category: { type: String, required: true, trim: true, maxlength: 80 },
     brand: { type: String, default: 'Dhaaga', trim: true, maxlength: 100 },
     imageUrl: { type: String, required: true, trim: true },
+    images: { type: [{ type: String, trim: true, maxlength: 2048 }], default: [] },
     price: { type: Number, required: true, min: 0 },
     compareAtPrice: { type: Number, default: 0, min: 0 },
     isHotSale: { type: Boolean, default: false },

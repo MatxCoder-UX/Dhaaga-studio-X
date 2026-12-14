@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowUpRight, Clock3, Heart, HeartOff, PackageX, ShoppingBag, Star } from 'lucide-react'
+import { ArrowUpRight, Clock3, Heart, HeartOff, Minus, PackageX, Plus, ShoppingBag, Star } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useCart } from '../context/useCart'
 import useWishlist from '../context/useWishlist'
@@ -14,17 +14,13 @@ const ProductCard = ({
   now,
   showDetails = false,
   animationIndex = 0,
-  isExpanded = false,
-  isHidden = false,
-  expandDirection = 'right',
-  onExpand,
-  onCollapse,
 }) => {
   const navigate = useNavigate()
   const { addToCart } = useCart()
   const { isFavorite, toggleFavorite, removeFavorite } = useWishlist()
   const [cartMessage, setCartMessage] = useState('')
   const [favoriteError, setFavoriteError] = useState('')
+  const [quantity, setQuantity] = useState(1)
   const isSaved = isFavorite(product._id)
   const activeSale = isSaleActive(product, now)
   const scheduledSale = isSaleScheduled(product, now)
@@ -37,24 +33,12 @@ const ProductCard = ({
   const cardClasses = [
     'product-card',
     !showDetails && 'product-card-collection',
-    isExpanded && !showDetails && 'is-expanded',
-    isExpanded && !showDetails && `expand-${expandDirection}`,
-    isHidden && 'product-card-hidden',
   ].filter(Boolean).join(' ')
 
   return (
     <article
       className={cardClasses}
       style={{ '--card-index': animationIndex }}
-      aria-hidden={isHidden || undefined}
-      onMouseEnter={onExpand}
-      onMouseLeave={(event) => {
-        if (!event.currentTarget.contains(document.activeElement)) onCollapse?.()
-      }}
-      onFocus={onExpand}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(':hover')) onCollapse?.()
-      }}
     >
       <div className="product-image-link">
         <div className="product-image-wrap">
@@ -133,7 +117,29 @@ const ProductCard = ({
         {cartMessage && <FeedbackMessage message={cartMessage} onDismiss={() => setCartMessage('')} variant="success" className="cart-inline-message" />}
         {!showDetails && (
           <div className="product-quick-actions">
+            {!hasOptions && product.stock > 0 && (
+              <div className="product-card-quantity" aria-label={`Quantity for ${product.name}`}>
+                <button
+                  type="button"
+                  aria-label={`Decrease ${product.name} quantity`}
+                  disabled={quantity <= 1}
+                  onClick={() => setQuantity((current) => Math.max(1, current - 1))}
+                >
+                  <Minus size={13} />
+                </button>
+                <output aria-live="polite">{quantity}</output>
+                <button
+                  type="button"
+                  aria-label={`Increase ${product.name} quantity`}
+                  disabled={quantity >= product.stock}
+                  onClick={() => setQuantity((current) => Math.min(product.stock, current + 1))}
+                >
+                  <Plus size={13} />
+                </button>
+              </div>
+            )}
             <button
+              className="product-card-add-button"
               type="button"
               disabled={product.stock < 1}
               onClick={() => {
@@ -141,10 +147,11 @@ const ProductCard = ({
                   navigate(`/products/${product.slug}`)
                   return
                 }
-                setCartMessage(addToCart(product).message)
+                setCartMessage(addToCart(product, quantity).message)
               }}
             >
-              {product.stock < 1 ? <PackageX size={15} /> : <ShoppingBag size={15} />} {product.stock < 1 ? 'Sold out' : hasOptions ? 'Choose options' : 'Add to cart'}
+              {product.stock < 1 ? <PackageX size={15} /> : hasOptions ? <ArrowUpRight size={15} /> : <ShoppingBag size={15} />}
+              {product.stock < 1 ? 'Sold out' : hasOptions ? 'Choose options' : 'Add to cart'}
             </button>
           </div>
         )}

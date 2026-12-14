@@ -47,7 +47,6 @@ const ProductGrid = ({
   const [sort, setSort] = useState('featured')
   const [minimumPrice, setMinimumPrice] = useState(500)
   const [page, setPage] = useState(1)
-  const [expandedCard, setExpandedCard] = useState(null)
   const [sortOpen, setSortOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const sectionRef = useRef(null)
@@ -123,18 +122,6 @@ const ProductGrid = ({
   const pageCount = Math.ceil(visibleProducts.length / pageSize)
   const currentPage = Math.min(page, Math.max(1, pageCount))
   const pageProducts = visibleProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize)
-  const getExpandedCardLayout = (index) => {
-    const columnCount = window.matchMedia('(min-width: 1001px)').matches ? 4 : 3
-    const column = index % columnCount
-    const opensLeft = column === columnCount - 1
-    const adjacentIndex = opensLeft ? index - 1 : index + 1
-    const sameRow = Math.floor(adjacentIndex / columnCount) === Math.floor(index / columnCount)
-
-    return {
-      direction: opensLeft ? 'left' : 'right',
-      hiddenIndex: sameRow && adjacentIndex >= 0 && adjacentIndex < pageProducts.length ? adjacentIndex : null,
-    }
-  }
 
   const updateSearch = (event) => {
     const value = event.target.value
@@ -277,27 +264,15 @@ const ProductGrid = ({
       {isLoading && <div className="product-grid">{Array.from({ length: 6 }, (_, index) => <div className="product-skeleton" key={index} />)}</div>}
       {!isLoading && !error && visibleProducts.length > 0 && (
         <div className="product-grid product-grid-collection">
-          {pageProducts.map((product, index) => {
-            const layout = expandedCard?.index === index ? expandedCard : null
-            return (
-              <ProductCard
-                key={product._id}
-                product={product}
-                onBuyNow={onBuyNow}
-                now={saleNow}
-                animationIndex={index}
-                isExpanded={Boolean(layout)}
-                isHidden={expandedCard?.hiddenIndex === index}
-                expandDirection={layout?.direction}
-                onExpand={() => {
-                  if (window.matchMedia('(min-width: 701px)').matches) {
-                    setExpandedCard({ index, ...getExpandedCardLayout(index) })
-                  }
-                }}
-                onCollapse={() => setExpandedCard((current) => current?.index === index ? null : current)}
-              />
-            )
-          })}
+          {pageProducts.map((product, index) => (
+            <ProductCard
+              key={product._id}
+              product={product}
+              onBuyNow={onBuyNow}
+              now={saleNow}
+              animationIndex={index}
+            />
+          ))}
         </div>
       )}
       {!isLoading && !error && visibleProducts.length === 0 && (

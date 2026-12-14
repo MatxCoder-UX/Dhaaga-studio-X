@@ -22,6 +22,7 @@ const ProductDetail = () => {
   const { addToCart } = useCart()
   const { isFavorite, toggleFavorite: updateFavorite } = useWishlist()
   const [quantityState, setQuantityState] = useState({ slug: '', quantity: 1 })
+  const [selectedGalleryImageState, setSelectedGalleryImageState] = useState({ slug: '', url: '' })
   const [selectedColorState, setSelectedColorState] = useState({ slug: '', name: '' })
   const [selectedSizeState, setSelectedSizeState] = useState({ slug: '', name: '' })
   const [colorIssue, setColorIssue] = useState({ slug: '', message: '' })
@@ -60,6 +61,16 @@ const ProductDetail = () => {
   const scheduledSale = isSaleScheduled(product, saleNow)
   const currentPrice = product ? getSalePrice(product, saleNow) : 0
   const compareAtPrice = activeSale ? product.price : product?.compareAtPrice
+  const galleryImages = product
+    ? [...new Set([product.imageUrl, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean))]
+    : []
+  const selectedGalleryImage = selectedGalleryImageState.slug === slug
+    && galleryImages.includes(selectedGalleryImageState.url)
+    ? selectedGalleryImageState.url
+    : product?.imageUrl
+  const averageRating = reviews.length
+    ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length
+    : Number(product?.rating) || 0
   const selectedColorOption = product?.colors?.find((color) => (
     color.name === selectedColorName && color.isAvailable !== false
   )) || null
@@ -221,18 +232,43 @@ const ProductDetail = () => {
         {!isLoading && product && (
           <>
           <div className="product-detail-layout">
-            <div className="detail-image">
-              <img src={resolveMediaUrl(product.imageUrl)} alt={product.name} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
-              {product.stock < 1 && <span className="detail-out-of-stock">Out of stock</span>}
-              {product.stock < 1 && <span className="out-of-stock-cross detail-out-of-stock-cross" aria-hidden="true"><i /><i /></span>}
-              <span className="detail-image-caption">DHAAGA STUDIO / {product.category.toUpperCase()}</span>
-              <button className={isSaved ? 'detail-favorite saved' : 'detail-favorite'} type="button" aria-pressed={isSaved} onClick={toggleFavorite}>
-                <Heart size={17} fill={isSaved ? 'currentColor' : 'none'} /> {isSaved ? 'Saved to favorites' : 'Add to favorites'}
-              </button>
+            <div className={galleryImages.length > 1 ? 'product-gallery' : 'product-gallery product-gallery-single'}>
+              <div className="detail-image">
+                <img src={resolveMediaUrl(selectedGalleryImage)} alt={product.name} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+                {product.stock < 1 && <span className="detail-out-of-stock">Out of stock</span>}
+                {product.stock < 1 && <span className="out-of-stock-cross detail-out-of-stock-cross" aria-hidden="true"><i /><i /></span>}
+                <span className="detail-image-caption">DHAAGA STUDIO / {product.category.toUpperCase()}</span>
+                <button className={isSaved ? 'detail-favorite saved' : 'detail-favorite'} type="button" aria-pressed={isSaved} onClick={toggleFavorite}>
+                  <Heart size={17} fill={isSaved ? 'currentColor' : 'none'} /> {isSaved ? 'Saved to favorites' : 'Add to favorites'}
+                </button>
+              </div>
+              {galleryImages.length > 1 && (
+                <div className="detail-gallery-thumbnails" role="group" aria-label="More product images">
+                  {galleryImages.map((imageUrl, index) => (
+                    <button
+                      className={selectedGalleryImage === imageUrl ? 'detail-gallery-thumbnail selected' : 'detail-gallery-thumbnail'}
+                      key={`${imageUrl}-${index}`}
+                      type="button"
+                      aria-label={`View ${product.name}, image ${index + 1}`}
+                      aria-pressed={selectedGalleryImage === imageUrl}
+                      onClick={() => setSelectedGalleryImageState({ slug, url: imageUrl })}
+                    >
+                      <img src={resolveMediaUrl(imageUrl)} alt="" loading="lazy" />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="detail-copy">
               <p className="eyebrow">{product.category} · {product.brand}</p>
               <h1>{product.name}</h1>
+              <div className="detail-rating-summary">
+                <span aria-label={`${averageRating.toFixed(1)} out of 5 stars`}>
+                  {Array.from({ length: 5 }, (_, index) => <Star key={index} size={14} fill={index < Math.round(averageRating) ? 'currentColor' : 'none'} />)}
+                </span>
+                <strong>{averageRating.toFixed(1)}</strong>
+                <a href="#reviews">{reviews.length ? `${reviews.length} customer review${reviews.length === 1 ? '' : 's'}` : 'Customer reviews'}</a>
+              </div>
               <p className="detail-price">{formatPrice(currentPrice)} {compareAtPrice > currentPrice && <del>{formatPrice(compareAtPrice)}</del>}</p>
               {activeSale && <p className="detail-sale-timer"><Clock3 size={14} /> Hot Sale · {product.saleDiscountPercent}% off · ends in {formatSaleCountdown(getSaleTimeRemaining(product.saleEndsAt, saleNow))}</p>}
               {scheduledSale && <p className="detail-sale-timer sale-upcoming-timer"><Clock3 size={14} /> {product.saleDiscountPercent}% off starts in {formatSaleCountdown(getSaleTimeRemaining(product.saleStartsAt, saleNow))}</p>}
