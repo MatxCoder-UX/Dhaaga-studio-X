@@ -99,7 +99,7 @@ export const readProductImages = (value, existingImages = []) => {
   return { value: normalizedImages };
 };
 
-const readProduct = (body = {}, existingProduct = null) => {
+export const readProduct = (body = {}, existingProduct = null) => {
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const description = typeof body.description === 'string' ? body.description.trim() : '';
   const departmentSlug = typeof body.department === 'string'
@@ -259,9 +259,9 @@ export const getProducts = async (req, res, next) => {
 
 export const getProductBySlug = async (req, res, next) => {
   try {
-    let product = await Product.findOne({ slug: req.params.slug, isActive: true }).lean();
+    let product = await Product.findOne({ slug: req.params.slug, isActive: true }).select('-seller').lean();
     if (!product && mongoose.isValidObjectId(req.params.slug)) {
-      product = await Product.findOne({ _id: req.params.slug, isActive: true }).lean();
+      product = await Product.findOne({ _id: req.params.slug, isActive: true }).select('-seller').lean();
     }
     if (!product) return res.status(404).json({ message: 'Product not found.' });
     return res.status(200).json(product);
@@ -273,6 +273,7 @@ export const getProductBySlug = async (req, res, next) => {
 export const getAdminProducts = async (_req, res, next) => {
   try {
     const products = await Product.find({ department: { $exists: true } })
+      .populate('seller', 'name email')
       .sort({ updatedAt: -1 })
       .lean();
     return res.status(200).json(products);

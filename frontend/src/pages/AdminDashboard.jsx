@@ -232,6 +232,15 @@ const AdminDashboard = () => {
   const [openComplaintIds, setOpenComplaintIds] = useState({})
   const [complaintLoading, setComplaintLoading] = useState(false)
   const [complaintWorkingId, setComplaintWorkingId] = useState('')
+  const [marketplaceSettlements, setMarketplaceSettlements] = useState([])
+  const [settlementLoading, setSettlementLoading] = useState(false)
+  const [settlementSaving, setSettlementSaving] = useState(false)
+  const [settlementEditor, setSettlementEditor] = useState(null)
+  const [settlementForm, setSettlementForm] = useState({
+    paymentMethod: 'bank_transfer',
+    paymentReference: '',
+    notes: '',
+  })
   const [editor, setEditor] = useState(null)
   const [form, setForm] = useState(emptyProduct)
   const [userEditor, setUserEditor] = useState(null)
@@ -462,6 +471,7 @@ const AdminDashboard = () => {
     productSales: 'Product sales',
     suppliers: 'Supplier purchases',
     orders: 'Orders',
+    settlements: 'Seller settlements',
     customers: 'Customers & activity',
     archived: 'Archived customers',
     complaints: 'Customer complaints',
@@ -483,6 +493,23 @@ const AdminDashboard = () => {
       })
       .finally(() => {
         if (active) setContactLoading(false)
+      })
+    return () => { active = false }
+  }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'settlements') return undefined
+
+    let active = true
+    apiRequest('/orders/admin/settlements', { auth: true })
+      .then((items) => {
+        if (active) setMarketplaceSettlements(items)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setSettlementLoading(false)
       })
     return () => { active = false }
   }, [activeSection])
@@ -1166,6 +1193,36 @@ const AdminDashboard = () => {
     }
   }
 
+  const openSettlementEditor = (settlement) => {
+    setSettlementEditor(settlement)
+    setSettlementForm({ paymentMethod: 'bank_transfer', paymentReference: '', notes: '' })
+    setError('')
+  }
+
+  const recordMarketplaceSettlement = async (event) => {
+    event.preventDefault()
+    if (!settlementEditor) return
+    setSettlementSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await apiRequest(
+        `/orders/admin/${settlementEditor.orderId}/settlements/${settlementEditor.sellerId}`,
+        { method: 'PATCH', auth: true, body: settlementForm },
+      )
+      setNotice(data.message)
+      setSettlementEditor(null)
+      setSettlementLoading(true)
+      const items = await apiRequest('/orders/admin/settlements', { auth: true })
+      setMarketplaceSettlements(items)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSettlementLoading(false)
+      setSettlementSaving(false)
+    }
+  }
+
   const switchSection = (section) => {
     setMobileNavOpen(false)
     if (section === activeSection) return
@@ -1177,6 +1234,7 @@ const AdminDashboard = () => {
     setCookieConsentLoading(section === 'cookieConsent')
     setPurchaseLoading(section === 'suppliers')
     setComplaintLoading(section === 'complaints')
+    setSettlementLoading(section === 'settlements')
     setNotice('')
     setError('')
     setIsSectionLoading(true)
@@ -1201,6 +1259,7 @@ const AdminDashboard = () => {
     { key: 'coupons', label: 'Coupons', icon: Tag },
     { key: 'cookieConsent', label: 'Cookie consent', icon: ShieldCheck },
     { key: 'orders', label: 'Orders', icon: ClipboardList },
+    { key: 'settlements', label: 'Seller settlements', icon: CircleDollarSign },
     { key: 'complaints', label: 'Complaints', icon: MessageCircle },
     { key: 'reviews', label: 'Customer reviews', icon: Star },
     { key: 'customers', label: 'Customers & activity', icon: Users },
@@ -1381,14 +1440,16 @@ const AdminDashboard = () => {
           {!loading && activeSection === 'products' && (
             <section className="admin-panel full-panel">
               <div className="panel-heading"><div><span className="eyebrow">Your catalog</span><h2>Manage products</h2></div><button className="primary-button compact-button" type="button" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor()}><Plus size={16} /> Add product</button></div>
-              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Product</th><th>Department / subcategory</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Product</th><th>Department / subcategory</th><th>Seller</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
                 {products.map((product) => <tr className="admin-product-row" key={product._id}>
                   <td><div className="admin-product-cell"><img src={resolveMediaUrl(product.imageUrl)} alt="" /><span><strong>{product.name}</strong><small>{product.brand}</small></span></div></td>
-                  <td>{departmentCatalog.find(({ slug }) => slug === product.department)?.name || product.department}<small className="table-subline">{product.category}</small></td><td>{formatPrice(product.price)}{product.isHotSale && <small className="sale-admin-note">{Date.parse(product.saleStartsAt || '') > saleNow ? `Scheduled · ${product.saleDiscountPercent}% off` : Date.parse(product.saleEndsAt || '') > saleNow ? `Hot Sale · ${product.saleDiscountPercent}% off · ${formatPrice(product.price * (100 - product.saleDiscountPercent) / 100)}` : 'Hot Sale ended'}</small>}</td><td><span className={product.isActive && product.stock <= LOW_STOCK_THRESHOLD ? 'stock-quantity low' : 'stock-quantity'}>{product.stock}</span>{product.isActive && product.stock <= LOW_STOCK_THRESHOLD && <small className="stock-warning-label">Restock soon</small>}</td>
+                  <td>{departmentCatalog.find(({ slug }) => slug === product.department)?.name || product.department}<small className="table-subline">{product.category}</small></td>
+                  <td>{product.seller?.name || 'Dhaaga Studio'}<small className="table-subline">{product.seller?.email || 'Store-owned listing'}</small></td>
+                  <td>{formatPrice(product.price)}{product.isHotSale && <small className="sale-admin-note">{Date.parse(product.saleStartsAt || '') > saleNow ? `Scheduled · ${product.saleDiscountPercent}% off` : Date.parse(product.saleEndsAt || '') > saleNow ? `Hot Sale · ${product.saleDiscountPercent}% off · ${formatPrice(product.price * (100 - product.saleDiscountPercent) / 100)}` : 'Hot Sale ended'}</small>}</td><td><span className={product.isActive && product.stock <= LOW_STOCK_THRESHOLD ? 'stock-quantity low' : 'stock-quantity'}>{product.stock}</span>{product.isActive && product.stock <= LOW_STOCK_THRESHOLD && <small className="stock-warning-label">Restock soon</small>}</td>
                   <td><span className={product.isActive ? 'status-pill status-delivered' : 'status-pill status-cancelled'}>{product.isActive ? 'Live' : 'Hidden'}</span></td>
                   <td><div className="table-actions product-row-actions"><button type="button" className="small-action" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor(product)}><Pencil size={13} aria-hidden="true" /><span>Edit</span></button>{product.isActive && <button type="button" className="small-action danger" onClick={() => archiveProduct(product)}><Archive size={14} aria-hidden="true" /><span>Hide</span></button>}</div></td>
                 </tr>)}
-                {products.length === 0 && <tr><td className="table-empty" colSpan="6">No products in your catalog yet.</td></tr>}
+                {products.length === 0 && <tr><td className="table-empty" colSpan="7">No products in your catalog yet.</td></tr>}
               </tbody></table></div>
             </section>
           )}
@@ -1801,6 +1862,43 @@ const AdminDashboard = () => {
             </section>
           )}
 
+          {!loading && activeSection === 'settlements' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading">
+                <div><span className="eyebrow">Marketplace · Manual payouts</span><h2>Seller settlements</h2></div>
+                <span className="panel-count">{marketplaceSettlements.filter(({ canSettle }) => canSettle).length} ready</span>
+              </div>
+              <p className="seller-settlement-admin-note">Payouts can be recorded only after the customer payment is confirmed and the seller’s items are marked delivered. The 5% commission and payout amount are saved from checkout.</p>
+              {settlementLoading ? <div className="contact-settings-loading"><AppLoader label="Loading seller settlements" /></div> : (
+                <div className="admin-table-wrap"><table className="admin-table">
+                  <thead><tr><th>Order</th><th>Seller</th><th>Items</th><th>Gross</th><th>5% commission</th><th>Seller payout</th><th>Settlement status</th><th>Action</th></tr></thead>
+                  <tbody>
+                    {marketplaceSettlements.map((settlement) => (
+                      <tr key={`${settlement.orderId}-${settlement.sellerId}`}>
+                        <td><strong>{settlement.orderNumber}</strong><small className="table-subline">{formatDate(settlement.orderCreatedAt)}</small></td>
+                        <td>{settlement.sellerName}<small className="table-subline">{settlement.sellerEmail}</small></td>
+                        <td>{settlement.products.map((item) => `${item.name} × ${item.quantity} (${item.fulfillmentStatus})`).join(', ')}</td>
+                        <td>{formatPrice(settlement.grossAmount, settlement.currency)}</td>
+                        <td>{formatPrice(settlement.commissionAmount, settlement.currency)}</td>
+                        <td><strong>{formatPrice(settlement.payoutAmount, settlement.currency)}</strong></td>
+                        <td><span className={`status-pill ${settlement.status === 'settled' ? 'status-delivered' : settlement.canSettle ? 'status-confirmed' : 'status-pending'}`}>{settlement.status === 'settled' ? 'Settled' : settlement.canSettle ? 'Ready to settle' : settlement.blockReason}</span>
+                          {settlement.settledAt && <small className="table-subline">{formatDate(settlement.settledAt)} · {settlement.paymentMethod?.replace(/_/g, ' ')}</small>}
+                          {settlement.paymentReference && <small className="table-subline">Ref: {settlement.paymentReference}</small>}
+                        </td>
+                        <td>{settlement.canSettle
+                          ? <button type="button" className="small-action payment-confirm-button" onClick={() => openSettlementEditor(settlement)}><CircleDollarSign size={13} /> Record payout</button>
+                          : <span className="table-subline">{settlement.settledBy ? `Recorded by ${settlement.settledBy}` : settlement.blockReason}</span>}
+                        </td>
+                      </tr>
+                    ))}
+                    {marketplaceSettlements.length === 0 && <tr><td className="table-empty" colSpan="8">No marketplace seller orders have been placed yet.</td></tr>}
+                  </tbody>
+                </table></div>
+              )}
+              {marketplaceSettlements.length >= 150 && <p className="seller-list-limit">Showing the latest 150 settlement records.</p>}
+            </section>
+          )}
+
           {!loading && activeSection === 'reviews' && (
             <section className="admin-panel full-panel">
               <div className="panel-heading"><div><span className="eyebrow">Customer feedback</span><h2>Product reviews</h2></div><span className="panel-count">{reviews.length} total</span></div>
@@ -2019,6 +2117,42 @@ const AdminDashboard = () => {
           )}
         </div>
       </main>
+
+      {settlementEditor && (
+        <div className="seller-editor-backdrop">
+          <section className="seller-editor seller-settlement-editor" role="dialog" aria-modal="true" aria-labelledby="seller-settlement-title">
+            <header>
+              <div><p className="eyebrow">Manual payout record</p><h2 id="seller-settlement-title">Settle {settlementEditor.sellerName}</h2></div>
+              <button type="button" className="icon-button" disabled={settlementSaving} onClick={() => setSettlementEditor(null)} aria-label="Close settlement form"><X size={18} /></button>
+            </header>
+            <p className="seller-settlement-summary">
+              Order <strong>{settlementEditor.orderNumber}</strong> · Payout <strong>{formatPrice(settlementEditor.payoutAmount, settlementEditor.currency)}</strong> after a {settlementEditor.commissionPercent}% commission.
+            </p>
+            <form onSubmit={recordMarketplaceSettlement}>
+              <label>How was the seller paid?
+                <select required value={settlementForm.paymentMethod} onChange={(event) => setSettlementForm({ ...settlementForm, paymentMethod: event.target.value })}>
+                  <option value="bank_transfer">Bank transfer</option>
+                  <option value="easypaisa">Easypaisa</option>
+                  <option value="jazzcash">JazzCash</option>
+                  <option value="cash">Cash</option>
+                  <option value="other">Other manual method</option>
+                </select>
+              </label>
+              <label>Transaction reference (optional)
+                <input maxLength="80" value={settlementForm.paymentReference} onChange={(event) => setSettlementForm({ ...settlementForm, paymentReference: event.target.value })} />
+              </label>
+              <label>Settlement notes (optional)
+                <textarea rows="3" maxLength="500" value={settlementForm.notes} onChange={(event) => setSettlementForm({ ...settlementForm, notes: event.target.value })} />
+              </label>
+              {error && <FeedbackMessage message={error} onDismiss={() => setError('')} className="form-error" />}
+              <footer>
+                <button type="button" className="secondary-button" disabled={settlementSaving} onClick={() => setSettlementEditor(null)}>Cancel</button>
+                <button type="submit" className="primary-button" disabled={settlementSaving}>{settlementSaving ? 'Recording…' : 'Confirm manual payout'}</button>
+              </footer>
+            </form>
+          </section>
+        </div>
+      )}
 
       {editor !== null && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !submitting) setEditor(null) }}>

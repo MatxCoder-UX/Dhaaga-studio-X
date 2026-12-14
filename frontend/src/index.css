@@ -1946,8 +1946,8 @@ margin: 0 0 34px;
 .shop-heading-broadcast .shop-heading-content { min-height: 112px; align-items: center; gap: 24px; padding: 19px 23px; background: linear-gradient(105deg, #fffefa, #f4f2ec); }
 .shop-heading-broadcast .shop-heading-copy { flex: 1 1 auto; min-width: 0; }
 .shop-heading-broadcast .shop-heading-copy .eyebrow { margin: 0 0 6px; color: #8c7654; font-size: 8px; font-weight: 750; letter-spacing: .18em; }
-.shop-heading-broadcast .shop-heading-copy h2 { display: inline-flex; min-height: 52px; align-items: center; margin: 0; border-left: 5px solid #c65342; padding: 0 15px; background: rgba(255, 255, 255, .84); color: #273237; font-family: Arial, sans-serif; font-size: clamp(30px, 3.4vw, 46px); font-weight: 850; letter-spacing: -.055em; line-height: 1.03; text-transform: uppercase; }
-.shop-section-recommended .shop-heading-broadcast .shop-heading-copy h2 { border-left-color: #70835b; color: #2f4035; }
+.shop-heading-broadcast .shop-heading-copy h2 { display: inline-flex; min-height: 52px; align-items: center; margin: 0; border-left: 0; padding: 0 15px; background: rgba(255, 255, 255, .84); color: #273237; font-family: Arial, sans-serif; font-size: clamp(30px, 3.4vw, 46px); font-weight: 850; letter-spacing: -.055em; line-height: 1.03; text-transform: uppercase; }
+.shop-section-recommended .shop-heading-broadcast .shop-heading-copy h2 { color: #2f4035; }
 .shop-heading-broadcast .shop-heading-aside { flex: 0 1 430px; }
 .shop-heading-broadcast .shop-heading-aside > p { max-width: 280px; }
 .shop-heading-broadcast .shop-promo-orbit { width: 48px; height: 48px; }

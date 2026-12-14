@@ -18,6 +18,7 @@ import {
   verifySafepayWebhookSignature,
 } from '../services/safepayService.js';
 import { recordUserActivity } from '../services/userActivityService.js';
+import { createSellerSettlementSnapshots } from '../services/marketplaceService.js';
 
 const releaseStock = async (reservedItems) => {
   await Promise.all(
@@ -303,6 +304,8 @@ export const placeOrder = async (req, res, next) => {
         imageUrl: product.imageUrl,
         price: getProductPrice(product, pricingTime),
         quantity,
+        seller: product.seller || null,
+        fulfillmentStatus: 'pending',
         color,
         size,
       };
@@ -333,12 +336,17 @@ export const placeOrder = async (req, res, next) => {
     const couponDiscount = appliedCoupon
       ? calculateCouponDiscount(couponSubtotal, appliedCoupon.discountPercent)
       : 0;
+    const sellerSettlements = createSellerSettlementSnapshots(orderItems, {
+      couponProductIds,
+      couponDiscount,
+    });
     const shippingFee = subtotal >= 15000 ? 0 : 250;
     const total = Math.max(0, subtotal - couponDiscount) + shippingFee;
     const order = await Order.create({
       orderNumber: `DS-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString('hex').toUpperCase()}`,
       user: req.user._id,
       items: orderItems,
+      sellerSettlements,
       shippingAddress: {
         fullName: fullName.trim(),
         phone: phone.trim(),
@@ -597,7 +605,11 @@ export const getMyOrders = async (req, res, next) => {
       .select('-deliveredEmailSentAt -deliveredEmailError -safepayTrackerId -paymentExpiresAt -paymentStockReleasedAt')
       .sort({ createdAt: -1 })
       .lean();
-    return res.status(200).json(orders);
+    const customerOrders = orders.map((order) => ({
+      ...order,
+      items: order.items.map(({ seller: _seller, ...item }) => item),
+    }));
+    return res.status(200).json(customerOrders);
   } catch (error) {
     return next(error);
   }

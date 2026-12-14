@@ -24,6 +24,7 @@ const OrderEmailAction = lazy(() => import('./pages/OrderEmailAction'))
 const Orders = lazy(() => import('./pages/Orders'))
 const ProductDetail = lazy(() => import('./pages/ProductDetail'))
 const ProfileSettings = lazy(() => import('./pages/ProfileSettings'))
+const SellerDashboard = lazy(() => import('./pages/SellerDashboard'))
 const Terms = lazy(() => import('./pages/Terms'))
 
 const ScrollToTop = () => {
@@ -158,6 +159,7 @@ const App = () => (
               <Route path="/checkout" element={<ProtectedRoute><Checkout /></ProtectedRoute>} />
               <Route path="/orders" element={<ProtectedRoute><Orders /></ProtectedRoute>} />
               <Route path="/settings/profile" element={<ProtectedRoute><ProfileSettings /></ProtectedRoute>} />
+              <Route path="/seller" element={<ProtectedRoute><SellerDashboard /></ProtectedRoute>} />
               <Route path="/order-confirmation/:orderNumber" element={<ProtectedRoute><OrderConfirmation /></ProtectedRoute>} />
               <Route path="/order-email-action" element={<OrderEmailAction />} />
               <Route path="/admin" element={<ProtectedRoute admin><AdminDashboard /></ProtectedRoute>} />

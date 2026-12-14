@@ -53,6 +53,7 @@ const productSchema = new mongoose.Schema(
     saleEndsAt: { type: Date, default: null },
     saleHistory: { type: [productSaleHistorySchema], default: [], select: false },
     stock: { type: Number, required: true, min: 0, default: 0 },
+    seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     rating: { type: Number, default: 4.8, min: 0, max: 5 },
     isActive: { type: Boolean, default: true },
     isFeatured: { type: Boolean, default: false },

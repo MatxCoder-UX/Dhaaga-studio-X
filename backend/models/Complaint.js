@@ -33,5 +33,6 @@ const complaintSchema = new mongoose.Schema(
 );
 
 complaintSchema.index({ createdAt: -1 });
+complaintSchema.index({ orderNumber: 1, createdAt: -1 });
 
 export default mongoose.model('Complaint', complaintSchema);

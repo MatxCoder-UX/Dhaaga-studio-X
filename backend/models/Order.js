@@ -15,8 +15,36 @@ const orderItemSchema = new mongoose.Schema(
     imageUrl: { type: String, required: true },
     price: { type: Number, required: true, min: 0 },
     quantity: { type: Number, required: true, min: 1 },
+    seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    fulfillmentStatus: {
+      type: String,
+      enum: ['pending', 'confirmed', 'shipped', 'delivered'],
+      default: 'pending',
+    },
     color: { type: orderItemColorSchema, default: null },
     size: { type: String, trim: true, maxlength: 32, default: '' },
+  },
+  { _id: false },
+);
+
+const sellerSettlementSchema = new mongoose.Schema(
+  {
+    seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    grossAmount: { type: Number, required: true, min: 0 },
+    discountAmount: { type: Number, required: true, min: 0, default: 0 },
+    commissionPercent: { type: Number, required: true, min: 0, max: 100 },
+    commissionAmount: { type: Number, required: true, min: 0 },
+    payoutAmount: { type: Number, required: true, min: 0 },
+    status: { type: String, enum: ['pending', 'settled'], default: 'pending' },
+    settledAt: { type: Date, default: null },
+    settledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    paymentMethod: {
+      type: String,
+      enum: ['bank_transfer', 'easypaisa', 'jazzcash', 'cash', 'other'],
+      default: null,
+    },
+    paymentReference: { type: String, trim: true, maxlength: 80, default: '' },
+    notes: { type: String, trim: true, maxlength: 500, default: '' },
   },
   { _id: false },
 );
@@ -26,6 +54,7 @@ const orderSchema = new mongoose.Schema(
     orderNumber: { type: String, required: true, unique: true },
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     items: { type: [orderItemSchema], required: true, validate: (items) => items.length > 0 },
+    sellerSettlements: { type: [sellerSettlementSchema], default: [] },
     shippingAddress: {
       fullName: { type: String, required: true, trim: true },
       phone: { type: String, required: true, trim: true },
@@ -60,5 +89,8 @@ const orderSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+orderSchema.index({ 'items.seller': 1, createdAt: -1 });
+orderSchema.index({ 'sellerSettlements.seller': 1, createdAt: -1 });
 
 export default mongoose.model('Order', orderSchema);

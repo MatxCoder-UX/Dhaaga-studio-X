@@ -257,6 +257,7 @@ const SiteHeader = () => {
                   </div>
                   <Link to="/settings/profile" onClick={closeMenus}><Settings size={15} /> Profile settings</Link>
                   <Link to="/orders" onClick={closeMenus}><ShoppingBag size={15} /> My orders</Link>
+                  <Link to="/seller" onClick={closeMenus}><Package size={15} /> Seller dashboard</Link>
                   {user.role === 'admin' && <Link to="/admin" onClick={closeMenus}><ShieldCheck size={15} /> Admin dashboard</Link>}
                   <button className="account-signout" type="button" onClick={signOut}><LogOut size={15} /> Sign out</button>
                 </div>

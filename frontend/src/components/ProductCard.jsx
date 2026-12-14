@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowUpRight, Clock3, Heart, HeartOff, Minus, PackageX, Plus, ShoppingBag, Star } from 'lucide-react'
+import { ArrowUpRight, Clock3, Heart, HeartOff, PackageX, ShoppingBag, Star } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useCart } from '../context/useCart'
 import useWishlist from '../context/useWishlist'
@@ -20,7 +20,6 @@ const ProductCard = ({
   const { isFavorite, toggleFavorite, removeFavorite } = useWishlist()
   const [cartMessage, setCartMessage] = useState('')
   const [favoriteError, setFavoriteError] = useState('')
-  const [quantity, setQuantity] = useState(1)
   const isSaved = isFavorite(product._id)
   const activeSale = isSaleActive(product, now)
   const scheduledSale = isSaleScheduled(product, now)
@@ -75,11 +74,11 @@ const ProductCard = ({
         </div>
       </div>
       <div className={showDetails ? 'product-card-info wishlist-card-info' : 'product-card-info'}>
-        <div className="product-meta"><span>{product.category}</span><span className="rating"><Star size={13} fill="currentColor" /> {product.rating?.toFixed(1) || '4.8'}</span></div>
+        {showDetails && <div className="product-meta"><span>{product.category}</span><span className="rating"><Star size={13} fill="currentColor" /> {product.rating?.toFixed(1) || '4.8'}</span></div>}
         <Link className="product-name" to={`/products/${product.slug}`}>{product.name}</Link>
-        {!showDetails && product.brand && <span className="product-card-brand">{product.brand}</span>}
-        {!showDetails && <p className="product-card-description">{product.description}</p>}
-        {!showDetails && (
+        {showDetails && product.brand && <span className="product-card-brand">{product.brand}</span>}
+        {showDetails && <p className="product-card-description">{product.description}</p>}
+        {showDetails && (
           <Link className="product-view-details" to={`/products/${product.slug}`}>
             View details <ArrowUpRight size={14} />
           </Link>
@@ -111,33 +110,12 @@ const ProductCard = ({
           <strong>{formatPrice(price)}</strong>
           {compareAtPrice > price && <del>{formatPrice(compareAtPrice)}</del>}
         </div>
-        {activeSale && <span className="product-sale-timer"><Clock3 size={12} /> Ends in {formatSaleCountdown(getSaleTimeRemaining(product.saleEndsAt, now))}</span>}
-        {scheduledSale && <span className="product-sale-timer sale-upcoming-timer"><Clock3 size={12} /> Starts in {formatSaleCountdown(getSaleTimeRemaining(product.saleStartsAt, now))}</span>}
+        {showDetails && activeSale && <span className="product-sale-timer"><Clock3 size={12} /> Ends in {formatSaleCountdown(getSaleTimeRemaining(product.saleEndsAt, now))}</span>}
+        {showDetails && scheduledSale && <span className="product-sale-timer sale-upcoming-timer"><Clock3 size={12} /> Starts in {formatSaleCountdown(getSaleTimeRemaining(product.saleStartsAt, now))}</span>}
         {favoriteError && <FeedbackMessage message={favoriteError} onDismiss={() => setFavoriteError('')} className="favorite-inline-error" />}
         {cartMessage && <FeedbackMessage message={cartMessage} onDismiss={() => setCartMessage('')} variant="success" className="cart-inline-message" />}
         {!showDetails && (
-          <div className="product-quick-actions">
-            {!hasOptions && product.stock > 0 && (
-              <div className="product-card-quantity" aria-label={`Quantity for ${product.name}`}>
-                <button
-                  type="button"
-                  aria-label={`Decrease ${product.name} quantity`}
-                  disabled={quantity <= 1}
-                  onClick={() => setQuantity((current) => Math.max(1, current - 1))}
-                >
-                  <Minus size={13} />
-                </button>
-                <output aria-live="polite">{quantity}</output>
-                <button
-                  type="button"
-                  aria-label={`Increase ${product.name} quantity`}
-                  disabled={quantity >= product.stock}
-                  onClick={() => setQuantity((current) => Math.min(product.stock, current + 1))}
-                >
-                  <Plus size={13} />
-                </button>
-              </div>
-            )}
+          <div className="product-card-purchase-actions">
             <button
               className="product-card-add-button"
               type="button"
@@ -147,29 +125,46 @@ const ProductCard = ({
                   navigate(`/products/${product.slug}`)
                   return
                 }
-                setCartMessage(addToCart(product, quantity).message)
+                setCartMessage(addToCart(product).message)
               }}
             >
-              {product.stock < 1 ? <PackageX size={15} /> : hasOptions ? <ArrowUpRight size={15} /> : <ShoppingBag size={15} />}
-              {product.stock < 1 ? 'Sold out' : hasOptions ? 'Choose options' : 'Add to cart'}
+              {product.stock < 1 ? <PackageX size={15} /> : <ShoppingBag size={15} />}
+              {product.stock < 1 ? 'Sold out' : 'Add to cart'}
+            </button>
+            <button
+              className="buy-button"
+              type="button"
+              disabled={product.stock < 1}
+              onClick={() => {
+                if (hasOptions) {
+                  navigate(`/products/${product.slug}`)
+                  return
+                }
+                onBuyNow(product)
+              }}
+            >
+              {product.stock < 1 ? 'Sold out' : 'Buy now'}
+              {product.stock > 0 && <ArrowUpRight size={16} />}
             </button>
           </div>
         )}
-        <button
-          className="buy-button"
-          type="button"
-          disabled={product.stock < 1}
-          onClick={() => {
-            if (hasOptions) {
-              navigate(`/products/${product.slug}`)
-              return
-            }
-            onBuyNow(product)
-          }}
-        >
-          {product.stock < 1 ? 'Sold out' : 'Buy now'}
-          {product.stock > 0 && <ArrowUpRight size={16} />}
-        </button>
+        {showDetails && (
+          <button
+            className="buy-button"
+            type="button"
+            disabled={product.stock < 1}
+            onClick={() => {
+              if (hasOptions) {
+                navigate(`/products/${product.slug}`)
+                return
+              }
+              onBuyNow(product)
+            }}
+          >
+            {product.stock < 1 ? 'Sold out' : 'Buy now'}
+            {product.stock > 0 && <ArrowUpRight size={16} />}
+          </button>
+        )}
       </div>
     </article>
   )

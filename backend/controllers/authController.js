@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Order from '../models/Order.js';
+import Product from '../models/Product.js';
 import UserActivity from '../models/UserActivity.js';
 import RegistrationChallenge from '../models/RegistrationChallenge.js';
 import OAuthLoginChallenge from '../models/OAuthLoginChallenge.js';
@@ -615,6 +616,13 @@ export const updateAdminUser = async (req, res, next) => {
       return res.status(400).json({ message: 'Provide a name, email, or account status to update.' });
     }
 
+    if (updates.isActive === false) {
+      await Product.updateMany(
+        { seller: user._id, isActive: true },
+        { isActive: false },
+      );
+    }
+
     Object.assign(user, updates);
     await user.save();
     recordUserActivity(user._id, 'profile_updated', 'Account details updated by an administrator')
@@ -640,6 +648,10 @@ export const deleteAdminUser = async (req, res, next) => {
 
     const { mode } = req.body || {};
     if (mode === 'archive') {
+      await Product.updateMany(
+        { seller: user._id, isActive: true },
+        { isActive: false },
+      );
       user.isActive = false;
       user.isArchived = true;
       user.archivedAt = new Date();
@@ -649,6 +661,19 @@ export const deleteAdminUser = async (req, res, next) => {
       return res.status(200).json({ message: 'User moved to the archive. Their order history has been kept.' });
     }
     if (mode === 'permanent') {
+      const [ownedProducts, sellerOrders] = await Promise.all([
+        Product.exists({ seller: user._id }),
+        Order.exists({ 'sellerSettlements.seller': user._id }),
+      ]);
+      if (ownedProducts || sellerOrders) {
+        return res.status(409).json({
+          message: 'This account has marketplace listings or payout history. Archive it instead to preserve ownership and settlement records.',
+        });
+      }
+      await Product.updateMany(
+        { seller: user._id, isActive: true },
+        { isActive: false },
+      );
       await User.deleteOne({ _id: user._id });
       return res.status(200).json({ message: 'User permanently deleted from MongoDB. Existing order records were preserved.' });
     }
