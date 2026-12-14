@@ -36,6 +36,68 @@ const ScrollToTop = () => {
   return null
 }
 
+const scrollRevealSelector = [
+  '.hero-featured-card',
+  '.promise-strip > div',
+  '.department-showcase-heading',
+  '.department-showcase-carousel',
+  '.shop-heading',
+  '.shop-toolbar',
+  '.results-caption',
+  '.product-card',
+  '.story-section > *',
+  '.department-section-heading',
+  '.department-category-card',
+].join(',')
+
+const ScrollRevealObserver = () => {
+  useEffect(() => {
+    const root = document.getElementById('root')
+    if (
+      !root
+      || !('IntersectionObserver' in window)
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) return undefined
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return
+        observer.unobserve(entry.target)
+        entry.target.classList.add('is-scroll-visible')
+      })
+    }, { threshold: 0.12, rootMargin: '0px 0px -32px 0px' })
+
+    const observeElement = (element) => {
+      if (element.classList.contains('scroll-reveal')) return
+      element.classList.add('scroll-reveal')
+      element.addEventListener('transitionend', (event) => {
+        if (event.propertyName !== 'opacity' || !element.classList.contains('is-scroll-visible')) return
+        element.classList.remove('scroll-reveal', 'is-scroll-visible')
+      })
+      observer.observe(element)
+    }
+
+    const observeTree = (node) => {
+      if (!(node instanceof Element)) return
+      if (node.matches(scrollRevealSelector)) observeElement(node)
+      node.querySelectorAll(scrollRevealSelector).forEach(observeElement)
+    }
+
+    observeTree(root)
+    const mutations = new MutationObserver((records) => {
+      records.forEach((record) => record.addedNodes.forEach(observeTree))
+    })
+    mutations.observe(root, { childList: true, subtree: true })
+
+    return () => {
+      mutations.disconnect()
+      observer.disconnect()
+    }
+  }, [])
+
+  return null
+}
+
 const NotFound = () => (
   <StoreLayout>
     <main className="not-found"><p className="eyebrow">404 / Not found</p><h1>This page took a different turn.</h1><Link className="primary-button" to="/">Return to the collection</Link></main>
@@ -77,6 +139,7 @@ const App = () => (
       <WishlistProvider>
         <BrowserRouter>
           <ScrollToTop />
+          <ScrollRevealObserver />
           <Suspense fallback={<AppLoader label="Arranging the details" />}>
             <Routes>
               <Route path="/" element={<Home />} />
