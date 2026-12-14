@@ -19,6 +19,7 @@ body { background: var(--paper); color: var(--ink); }
 #root main h1,
 #root main h2,
 #root main h3 { color: var(--ink); font-family: Georgia, "Times New Roman", serif; letter-spacing: -.035em; }
+#root .department-hero-copy h1 { color: #fff; }
 
 .announcement {
   min-height: 34px;
@@ -684,6 +685,7 @@ body { background: var(--paper); color: var(--ink); }
   min-width: 0;
   flex: 1;
   flex-direction: column;
+  pointer-events: auto;
   gap: 7px;
   visibility: visible;
   border: 0;
@@ -854,7 +856,14 @@ body { background: var(--paper); color: var(--ink); }
   .product-grid-collection .product-card { padding: 6px; }
   .product-grid-collection .product-card-info { gap: 6px; padding: 10px 3px 4px; }
   .product-grid-collection .product-meta { font-size: 8px; }
-  .product-grid-collection .product-name { font-size: 14px; }
+  #root .product-grid-collection .product-name {
+    display: block;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    line-height: 1.35;
+    -webkit-line-clamp: unset;
+  }
   .product-grid-collection .product-card-description { font-size: 9px; }
   .product-grid-collection .product-price-row strong { font-size: 13px; }
   .product-grid-collection .product-card-purchase-actions { grid-template-columns: minmax(0, 1fr); gap: 6px; }

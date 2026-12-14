@@ -1,15 +1,23 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, PackageCheck, ShoppingBag } from 'lucide-react'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import ProductGrid from '../components/ProductGrid'
 import StoreLayout from '../components/StoreLayout'
+import useAuth from '../context/useAuth'
 import { apiRequest } from '../lib/api'
 
 const DepartmentPage = () => {
   const { departmentSlug, subcategorySlug } = useParams()
+  const navigate = useNavigate()
+  const { user } = useAuth()
   const [departments, setDepartments] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  const handleBuyNow = (product) => {
+    const checkoutPath = `/checkout?product=${encodeURIComponent(product.slug)}`
+    navigate(user ? checkoutPath : `/login?redirect=${encodeURIComponent(checkoutPath)}`)
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -168,6 +176,7 @@ const DepartmentPage = () => {
 
         <ProductGrid
           key={`${department.slug}-${subcategorySlug || 'all'}`}
+          onBuyNow={handleBuyNow}
           departmentSlug={department.slug}
           allowedCategories={allowedCategories}
           showCategoryFilters={false}

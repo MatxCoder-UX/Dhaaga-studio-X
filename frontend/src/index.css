@@ -21,7 +21,7 @@ button, a, select { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 a { color: inherit; }
 img { display: block; max-width: 100%; }
-#root { min-height: 100vh; }
+#root { min-height: 100vh; overflow-x: clip; }
 
 :root {
   --paper: #f3f2eb;
@@ -76,7 +76,7 @@ img { display: block; max-width: 100%; }
 .desktop-nav a:hover::after { transform: scaleX(1); }
 .header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .header-search { position: relative; display: flex; align-items: center; border-bottom: 1px solid #d3d1c8; }
-.header-search input { width: 110px; border: 0; outline: 0; background: transparent; padding: 8px 0; color: var(--ink); font-size: 11px; }
+.header-search input { width: 84px; border: 0; outline: 0; background: transparent; padding: 8px 0; color: var(--ink); font-size: 11px; }
 .header-search input::placeholder { color: #919187; }
 .header-search-results { position: absolute; z-index: 35; top: calc(100% + 12px); right: 0; width: min(390px, calc(100vw - 32px)); max-height: min(430px, 70vh); overflow-y: auto; border: 1px solid #e5e3db; background: #fffefa; box-shadow: 0 16px 38px rgba(34, 39, 31, .15); }
 .header-search-results > p { margin: 0; padding: 14px 15px; color: #77796f; font-size: 10px; line-height: 1.6; }
