@@ -1,17 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, Check, ChevronDown, Flame, Search, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, Search, SlidersHorizontal } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { formatPrice, getProducts } from '../lib/api'
 import { getSalePrice, isSaleActive, useSaleClock } from '../lib/sales'
 import { getPaginationItems } from '../lib/pagination'
-import BrandLogo from './BrandLogo'
 import ProductCard from './ProductCard'
-
-const tickerMessages = {
-  sale: ['HOT SALE', 'Limited-time prices', 'A little more style for less', 'Shop the sale before it ends'],
-  recommended: ['MOST RECOMMENDED', 'Hand-picked favourites', 'Curated for your everyday', 'Everyday pieces worth loving'],
-  collection: ['THE COLLECTION', 'Made for your everyday', 'Find your next favourite', 'Thoughtfully selected in Pakistan'],
-}
 
 const sortOptions = [
   { value: 'featured', label: 'Featured' },
@@ -34,8 +27,6 @@ const ProductGrid = ({
   maxProducts,
   hideWhenEmpty = false,
   viewAllPath,
-  promoType,
-  tickerType = 'collection',
   sectionId = 'shop',
   emptyTitle = 'No pieces found',
   emptyDescription = 'Try a different search or category.',
@@ -53,8 +44,6 @@ const ProductGrid = ({
   const saleNow = useSaleClock(products)
   const search = searchParams.get('search') || ''
   const pageSize = 12
-  const tickerItems = tickerMessages[tickerType] || tickerMessages.collection
-  const broadcastType = promoType || (tickerType === 'sale' || tickerType === 'recommended' ? tickerType : 'collection')
 
   useEffect(() => {
     let active = true
@@ -140,42 +129,17 @@ const ProductGrid = ({
   if (hideWhenEmpty && !isLoading && !error && visibleProducts.length === 0) return null
 
   return (
-    <section ref={sectionRef} className={`shop-section${broadcastType ? ` shop-section-${broadcastType}` : ''}`} id={sectionId}>
-      <div className={`shop-ticker shop-ticker-${tickerType}`} aria-hidden="true">
-        <div className="shop-ticker-track">
-          {[0, 1].map((repeat) => (
-            <div className="shop-ticker-set" key={repeat}>
-              {tickerItems.map((message, index) => (
-                <span key={message}>{message}<i>{index % 2 === 0 ? '✳' : '·'}</i></span>
-              ))}
-            </div>
-          ))}
+    <section ref={sectionRef} className="shop-section" id={sectionId}>
+      <div className="shop-heading shop-heading-simple">
+        <div className="shop-heading-copy">
+          {eyebrow && <p className="eyebrow">{eyebrow}</p>}
+          <h2>{heading}</h2>
         </div>
-      </div>
-      <div className={`shop-heading${broadcastType ? ' shop-heading-broadcast' : ''}`}>
-        {broadcastType && (
-          <div className={`shop-broadcast-strip shop-broadcast-strip-${broadcastType}`}>
-            <span className="shop-broadcast-live"><i />{broadcastType === 'sale' ? 'LIVE' : broadcastType === 'recommended' ? 'EDIT' : 'SHOP'}</span>
-            <span className="shop-broadcast-logo" aria-hidden="true"><BrandLogo compact /></span>
-            <span className="shop-broadcast-feed">{tickerItems[1]}</span>
-          </div>
-        )}
-        <div className="shop-heading-content">
-          <div className="shop-heading-copy">
-            <p className="eyebrow">{eyebrow}</p>
-            <h2>{heading}</h2>
-          </div>
-          <div className="shop-heading-aside">
-            <p>{description}</p>
-            {viewAllPath && (
-              <div className="shop-heading-promo">
-                <span className="shop-promo-orbit" aria-hidden="true">
-                  {promoType === 'sale' ? <Flame size={22} /> : <Sparkles size={22} />}
-                </span>
-                <Link to={viewAllPath}>Explore all <ArrowUpRight size={15} /></Link>
-              </div>
-            )}
-          </div>
+        <div className="shop-heading-aside">
+          {description && <p>{description}</p>}
+          {viewAllPath && (
+            <Link className="shop-heading-view-all" to={viewAllPath}>Explore all <ArrowUpRight size={15} /></Link>
+          )}
         </div>
       </div>
 

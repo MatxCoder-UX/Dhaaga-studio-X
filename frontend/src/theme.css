@@ -1278,3 +1278,108 @@ body { background: var(--paper); color: var(--ink); }
   .seller-order-card { padding: 11px; }
   .seller-editor-backdrop { padding: 9px; }
 }
+
+.shop-heading-simple {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 20px;
+}
+.shop-heading-simple .shop-heading-copy { min-width: 0; }
+.shop-heading-simple .shop-heading-copy .eyebrow { margin-bottom: 8px; }
+#root .shop-heading-simple h2,
+#root .collection-intro-copy h1,
+#root .department-intro-copy h1,
+#root .department-section-title h2,
+#root .department-selected-title h2 {
+  color: var(--ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -.045em;
+  line-height: 1.08;
+}
+#root .shop-heading-simple h2 { margin: 0; font-size: clamp(32px, 5vw, 58px); }
+.shop-heading-simple .shop-heading-aside { flex: 0 1 540px; gap: 18px; }
+.shop-heading-simple .shop-heading-aside > p { max-width: 360px; }
+.shop-heading-view-all,
+.collection-explore-link,
+.department-explore-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 4px;
+  color: var(--olive-dark);
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.shop-heading-view-all:hover,
+.collection-explore-link:hover,
+.department-explore-link:hover { color: var(--ink); }
+
+#root .collection-intro,
+#root .department-intro {
+  width: min(calc(100% - 56px), 1180px);
+  margin: 0 auto;
+  padding: 34px 0 42px;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+.collection-intro { display: flex; flex-direction: column; align-items: flex-start; }
+.collection-back,
+.department-back-link {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 31px;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: .04em;
+  text-decoration: none;
+}
+.collection-back:hover,
+.department-back-link:hover { color: var(--olive-dark); }
+.collection-intro-copy,
+.department-intro-copy { max-width: 760px; }
+.collection-intro-copy .eyebrow,
+.department-intro-copy .eyebrow { color: var(--olive-dark); }
+#root .collection-intro-copy h1,
+#root .department-intro-copy h1 { margin: 8px 0 12px; font-size: clamp(40px, 7vw, 76px); }
+.collection-intro-copy > p:not(.eyebrow),
+.department-intro-copy > p:not(.eyebrow) {
+  max-width: 550px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.collection-explore-link,
+.department-explore-link { margin-top: 20px; }
+.department-section-title { margin-bottom: 24px; }
+.department-showcase-title { max-width: 1320px; margin: 0 auto 29px; }
+.department-section-title .eyebrow { margin-bottom: 7px; color: var(--olive-dark); }
+#root .department-section-title h2 { margin: 0; font-size: clamp(30px, 4vw, 46px); }
+.department-section-title small { display: block; margin-top: 7px; color: var(--muted); font-size: 11px; }
+.department-selected-title { margin-bottom: 28px; }
+.department-selected-title > div { display: grid; justify-items: start; gap: 8px; }
+.department-selected-title .department-selected-eyebrow { color: var(--olive-dark); font-size: 9px; }
+#root .department-selected-title h2 { margin: 0; font-size: clamp(30px, 4vw, 46px); }
+.department-selected-title p { margin: 0; color: var(--muted); font-size: 11px; }
+
+@media (max-width: 700px) {
+  .shop-heading-simple { align-items: flex-start; flex-direction: column; gap: 14px; padding-bottom: 16px; }
+  .shop-heading-simple .shop-heading-aside { width: 100%; max-width: none; align-items: flex-start; flex-direction: column; gap: 10px; }
+  .shop-heading-simple .shop-heading-aside > p { max-width: 100%; }
+  #root .collection-intro,
+  #root .department-intro { width: calc(100% - 34px); padding: 24px 0 30px; }
+  .collection-back,
+  .department-back-link { margin-bottom: 24px; }
+  #root .collection-intro-copy h1,
+  #root .department-intro-copy h1 { font-size: clamp(36px, 11vw, 58px); }
+}

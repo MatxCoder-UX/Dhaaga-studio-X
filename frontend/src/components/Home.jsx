@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Leaf, PackageCheck, ShoppingBag, Sparkles } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Leaf, PackageCheck, Sparkles } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import useAuth from '../context/useAuth'
 import { getProductCategories } from '../lib/api'
@@ -268,13 +268,12 @@ const Home = () => {
           onTouchEnd={finishDepartmentSwipe}
           onTouchCancel={finishDepartmentSwipe}
         >
-          <div className="department-showcase-heading">
-            <div className="department-heading-ribbon-copy">
+          <div className="department-showcase-title department-section-title">
+            <div>
               <p className="eyebrow">Browse department categories</p>
               <h2>Choose your category.</h2>
               <small>Browse fashion, home, and everyday essentials by category.</small>
             </div>
-            <span className="department-heading-ribbon-icon" aria-hidden="true"><ShoppingBag size={21} /></span>
           </div>
           {departmentError && <p className="notice-box" role="status">{departmentError}</p>}
           <div className="department-showcase-carousel" role="region" aria-roledescription="carousel" aria-label="Browse store departments">
@@ -356,8 +355,6 @@ const Home = () => {
           maxProducts={6}
           hideWhenEmpty
           viewAllPath="/hot-sale"
-          promoType="sale"
-          tickerType="sale"
           sectionId="hot-sale"
         />
         <ProductGrid
@@ -370,8 +367,6 @@ const Home = () => {
           maxProducts={6}
           hideWhenEmpty
           viewAllPath="/most-recommended"
-          promoType="recommended"
-          tickerType="recommended"
           sectionId="most-recommended"
         />
         <ProductGrid onBuyNow={handleBuyNow} showCategoryFilters={false} />

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, PackageCheck, ShoppingBag } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight } from 'lucide-react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import ProductGrid from '../components/ProductGrid'
 import StoreLayout from '../components/StoreLayout'
@@ -44,9 +44,6 @@ const DepartmentPage = () => {
 
   const selectedSubcategory = department.subcategories.find((item) => item.slug === subcategorySlug)
   if (subcategorySlug && !selectedSubcategory) return <Navigate to={`/departments/${department.slug}`} replace />
-  const selectedSubcategoryIndex = selectedSubcategory
-    ? department.subcategories.indexOf(selectedSubcategory)
-    : -1
 
   const allowedCategories = selectedSubcategory
     ? [selectedSubcategory.name]
@@ -55,60 +52,26 @@ const DepartmentPage = () => {
   return (
     <StoreLayout>
       <main className="department-page">
-        <section className="department-hero">
-          <img
-            src={`https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=1200&q=76`}
-            srcSet={[480, 768, 1200, 1600]
-              .map((width) => `https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=${width}&q=76 ${width}w`)
-              .join(', ')}
-            sizes="100vw"
-            loading="eager"
-            fetchPriority="high"
-            decoding="async"
-            alt=""
-          />
-          <div className="department-hero-shade" />
-          <div className="department-hero-copy">
-            <p className="eyebrow">The Dhaaga edit · {department.name}</p>
-            <h1>{selectedSubcategory?.name || department.name}</h1>
-            <p>{department.description}</p>
-            <a className="primary-button" href="#department-products">Explore the edit <ArrowRight size={16} /></a>
-          </div>
-          <aside className="department-hero-ribbons" aria-label={`${department.name} collection details`}>
-            <div className="department-hero-ribbon">
-              <span className="department-ribbon-number">01</span>
-              <span className="department-ribbon-copy"><small>THE DEPARTMENT</small><strong>{department.name}</strong></span>
-              <span className="department-ribbon-mark" aria-hidden="true">✳</span>
-            </div>
-            <div className="department-hero-ribbon">
-              <span className="department-ribbon-number">02</span>
-              <span className="department-ribbon-copy"><small>{selectedSubcategory ? 'NOW EXPLORING' : 'CURATED COLLECTIONS'}</small><strong>{selectedSubcategory?.name || `${department.subcategories.length} styles to explore`}</strong></span>
-              <span className="department-ribbon-mark" aria-hidden="true">✦</span>
-            </div>
-            <div className="department-hero-ribbon department-hero-ribbon-count">
-              <span className="department-ribbon-number">03</span>
-              <span className="department-ribbon-copy"><small>COLLECTIONS AVAILABLE</small><strong>{department.subcategories.length} curated collections</strong></span>
-              <span className="department-ribbon-mark" aria-hidden="true">↗</span>
-            </div>
-          </aside>
+        <section className="department-intro">
           {selectedSubcategory ? (
-            <Link className="department-home-link department-back-button" to={`/departments/${department.slug}`}>
+            <Link className="department-back-link" to={`/departments/${department.slug}`}>
               <ArrowLeft size={15} /> Back to categories
             </Link>
           ) : (
-            <Link className="department-home-link" to="/">All departments <ArrowUpRight size={15} /></Link>
+            <Link className="department-back-link" to="/">All departments <ArrowUpRight size={15} /></Link>
           )}
+          <div className="department-intro-copy">
+            <p className="eyebrow">The Dhaaga edit · {department.name}</p>
+            <h1>{selectedSubcategory?.name || department.name}</h1>
+            <p>{department.description}</p>
+            <a className="department-explore-link" href="#department-products">Explore the edit <ArrowRight size={16} /></a>
+          </div>
         </section>
 
         <section className="department-categories" aria-label={`${department.name} category navigation`}>
           {selectedSubcategory ? (
-            <div className="department-selected-collection">
-              <span className="department-selected-mark" aria-hidden="true"><PackageCheck size={24} /></span>
-              <span className="department-selected-number" aria-hidden="true">
-                <strong>{String(selectedSubcategoryIndex + 1).padStart(2, '0')}</strong>
-                <small>DATA</small>
-              </span>
-              <div className="department-selected-copy">
+            <div className="department-selected-title">
+              <div>
                 <span className="department-selected-eyebrow">NOW EXPLORING · {department.name}</span>
                 <h2>{selectedSubcategory.name}</h2>
                 <p>Explore the {selectedSubcategory.name.toLowerCase()} collection below.</p>
@@ -116,13 +79,12 @@ const DepartmentPage = () => {
             </div>
           ) : (
             <>
-              <div className="department-section-heading">
-                <div className="department-heading-ribbon-copy">
+              <div className="department-section-title">
+                <div>
                   <p className="eyebrow">Browse department categories</p>
                   <h2>Choose your category.</h2>
                   <small>Pick a collection to explore.</small>
                 </div>
-                <span className="department-heading-ribbon-icon" aria-hidden="true"><ShoppingBag size={21} /></span>
               </div>
               <div className="department-category-grid department-category-wheel" aria-label={`${department.name} subcategories`}>
                 <span className="department-wheel-center">
