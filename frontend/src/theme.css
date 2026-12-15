@@ -345,7 +345,6 @@ body { background: var(--paper); color: var(--ink); }
 
 .site-footer { background: #363128; color: #f4efe5; }
 .footer-art-hills { fill: #363128; }
-.footer-art-thread { stroke: #b88e2f; }
 .footer-art-sparkles { color: #d9c28b; }
 .footer-wordmark .brand-logo-type > span { color: #fffdf8; }
 .footer-wordmark .brand-logo-type > small { color: #ddc17b; }

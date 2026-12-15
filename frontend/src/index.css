@@ -310,7 +310,6 @@ img { display: block; max-width: 100%; }
 .footer-art { position: absolute; inset: 0 0 auto; height: 174px; overflow: hidden; color: #dfb1dc; pointer-events: none; }
 .footer-art svg { display: block; width: 100%; height: 100%; }
 .footer-art-hills { fill: #41104f; }
-.footer-art-thread { fill: none; stroke: rgba(232, 191, 224, .66); stroke-dasharray: 9 10; stroke-width: 2; animation: footer-thread-flow 26s linear infinite; }
 .footer-art-sparkles { color: #e5c28e; opacity: .8; transform-box: fill-box; transform-origin: center; animation: footer-sparkle-drift 5s ease-in-out infinite alternate; }
 .footer-main {
   position: relative;
@@ -354,14 +353,13 @@ img { display: block; max-width: 100%; }
 .footer-contact-action:hover { border-color: #f4ddb1; background: #f0d7a8; color: #260a33; }
 .footer-bottom { position: relative; display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid rgba(238, 219, 238, .15); padding-top: 16px; color: rgba(247, 240, 232, .58); font-size: 9px; }
 @keyframes footer-column-arrive { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes footer-thread-flow { to { stroke-dashoffset: -190; } }
 @keyframes footer-sparkle-drift { from { opacity: .55; transform: translateY(1px); } to { opacity: .92; transform: translateY(-4px); } }
 @media (max-width: 950px) {
   .footer-main { grid-template-columns: minmax(0, 1fr) minmax(100px, .65fr) minmax(270px, 1.5fr); }
   .footer-contact { grid-column: 1 / -1; justify-self: start; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .footer-art-thread, .footer-art-sparkles, .footer-brand, .footer-links, .footer-departments, .footer-contact { animation: none; }
+  .footer-art-sparkles, .footer-brand, .footer-links, .footer-departments, .footer-contact { animation: none; }
   .footer-brand-cta, .footer-contact-action, .footer-brand-cta svg, .footer-contact-action svg,
   .footer-links a, .footer-links a::after, .footer-department-link, .footer-department-link span, .footer-department-link svg { transition: none; }
 }

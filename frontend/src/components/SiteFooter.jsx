@@ -45,10 +45,6 @@ const SiteFooter = () => {
             className="footer-art-hills"
             d="M0 116C92 116 93 86 175 91c78 5 88 43 171 33 75-10 91-67 174-61 88 6 91 56 185 54 74-2 96-45 169-34 75 11 88 49 174 38 81-10 98-56 180-47 82 8 99 42 212 30v86H0Z"
           />
-          <path
-            className="footer-art-thread"
-            d="M0 116C92 116 93 86 175 91c78 5 88 43 171 33 75-10 91-67 174-61 88 6 91 56 185 54 74-2 96-45 169-34 75 11 88 49 174 38 81-10 98-56 180-47 82 8 99 42 212 30"
-          />
           <g className="footer-art-sparkles" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M244 44v18m-9-9h18M1056 34v21m-10-10h20M1322 75v14m-7-7h14" />
             <circle cx="96" cy="72" r="4" />
