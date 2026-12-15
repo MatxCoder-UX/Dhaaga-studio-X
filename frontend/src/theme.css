@@ -1438,7 +1438,7 @@ body { background: var(--paper); color: var(--ink); }
   display: flex;
   width: 100%;
   min-width: 0;
-  min-height: 270px;
+  min-height: 278px;
   flex-direction: column;
   justify-content: flex-start;
   aspect-ratio: auto;
@@ -1771,7 +1771,7 @@ body { background: var(--paper); color: var(--ink); }
 
 @media (max-width: 420px) {
   #root .department-category-grid-tiles { gap: 9px; }
-  #root .department-category-grid-tiles .department-category-tile { min-height: 220px; }
+  #root .department-category-grid-tiles .department-category-tile { min-height: 230px; }
   #root .department-category-tile-image { height: 100px; }
 }
 
