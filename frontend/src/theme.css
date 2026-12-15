@@ -1438,7 +1438,7 @@ body { background: var(--paper); color: var(--ink); }
   display: flex;
   width: 100%;
   min-width: 0;
-  min-height: 278px;
+  min-height: 290px;
   flex-direction: column;
   justify-content: flex-start;
   aspect-ratio: auto;
