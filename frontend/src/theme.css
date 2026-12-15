@@ -1416,7 +1416,7 @@ body { background: var(--paper); color: var(--ink); }
 
 @media (max-width: 700px) {
   .shop-heading-simple { align-items: flex-start; flex-direction: column; gap: 14px; padding-bottom: 16px; }
-  .shop-heading-simple .shop-heading-aside { width: 100%; max-width: none; align-items: flex-start; flex-direction: column; gap: 10px; }
+  .shop-heading-simple .shop-heading-aside { width: 100%; max-width: none; flex: 0 0 auto; align-items: flex-start; flex-direction: column; gap: 10px; }
   .shop-heading-simple .shop-heading-aside > p { max-width: 100%; }
   #root .collection-intro,
   #root .department-intro { width: calc(100% - 34px); padding: 24px 0 30px; }
