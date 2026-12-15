@@ -17,6 +17,7 @@ const couponSchema = new mongoose.Schema(
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
       default: [],
     },
+    seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     expiresAt: { type: Date, default: null },
     isActive: { type: Boolean, default: true },
   },

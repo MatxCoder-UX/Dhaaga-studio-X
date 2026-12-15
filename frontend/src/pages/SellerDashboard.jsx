@@ -31,6 +31,11 @@ const emptyProduct = {
   price: '',
   compareAtPrice: '',
   stock: '',
+  isFeatured: false,
+  isHotSale: false,
+  saleDiscountPercent: '',
+  saleStartsAt: '',
+  saleEndsAt: '',
 }
 
 const itemStatusTransitions = {
@@ -51,6 +56,8 @@ const SellerDashboard = () => {
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState(null)
   const [form, setForm] = useState(emptyProduct)
+  const [couponEditorOpen, setCouponEditorOpen] = useState(false)
+  const [couponForm, setCouponForm] = useState({ code: '', discountPercent: '', productIds: [], expiresAt: '' })
 
   const loadDashboard = useCallback(async () => {
     const data = await apiRequest('/products/seller/dashboard', { auth: true })
@@ -81,9 +88,19 @@ const SellerDashboard = () => {
     () => departments.find(({ slug }) => slug === form.department),
     [departments, form.department],
   )
+  const activeProducts = (dashboard?.products || []).filter((product) => product.isActive)
+
+  const toLocalDateTimeValue = (value) => {
+    const date = value ? new Date(value) : new Date()
+    if (!Number.isFinite(date.getTime())) return ''
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+    return date.toISOString().slice(0, 16)
+  }
 
   const openEditor = (product = null) => {
     setEditingProduct(product)
+    const saleEndTimestamp = Date.parse(product?.saleEndsAt || '')
+    const hasCurrentSale = product?.isHotSale === true && saleEndTimestamp > Date.now()
     setForm(product ? {
       name: product.name || '',
       department: product.department || 'menswear',
@@ -99,10 +116,17 @@ const SellerDashboard = () => {
       price: String(product.price ?? ''),
       compareAtPrice: product.compareAtPrice ? String(product.compareAtPrice) : '',
       stock: String(product.stock ?? ''),
+      isFeatured: product.isFeatured === true,
+      isHotSale: hasCurrentSale,
+      saleDiscountPercent: hasCurrentSale && product.saleDiscountPercent ? String(product.saleDiscountPercent) : '',
+      saleStartsAt: hasCurrentSale ? toLocalDateTimeValue(product.saleStartsAt) : toLocalDateTimeValue(new Date()),
+      saleEndsAt: hasCurrentSale ? toLocalDateTimeValue(product.saleEndsAt) : toLocalDateTimeValue(new Date(Date.now() + 24 * 60 * 60 * 1000)),
     } : {
       ...emptyProduct,
       department: departments[0]?.slug || 'menswear',
       category: departments[0]?.subcategories?.[0]?.name || '',
+      saleStartsAt: toLocalDateTimeValue(new Date()),
+      saleEndsAt: toLocalDateTimeValue(new Date(Date.now() + 24 * 60 * 60 * 1000)),
     })
     setError('')
     setNotice('')
@@ -127,7 +151,15 @@ const SellerDashboard = () => {
       const result = await apiRequest(path, {
         method: editingProduct ? 'PATCH' : 'POST',
         auth: true,
-        body: form,
+        body: {
+          ...form,
+          price: Number(form.price),
+          compareAtPrice: form.compareAtPrice ? Number(form.compareAtPrice) : 0,
+          stock: Number(form.stock),
+          saleDiscountPercent: form.isHotSale ? Number(form.saleDiscountPercent) : 0,
+          saleStartsAt: form.isHotSale ? new Date(form.saleStartsAt).toISOString() : '',
+          saleEndsAt: form.isHotSale ? new Date(form.saleEndsAt).toISOString() : '',
+        },
       })
       setNotice(result.message)
       setEditorOpen(false)
@@ -137,6 +169,62 @@ const SellerDashboard = () => {
       setError(requestError.message)
     } finally {
       setSaving(false)
+    }
+  }
+
+  const openCouponEditor = () => {
+    setCouponForm({ code: '', discountPercent: '', productIds: [], expiresAt: '' })
+    setError('')
+    setNotice('')
+    setCouponEditorOpen(true)
+  }
+
+  const closeCouponEditor = () => {
+    if (saving) return
+    setCouponEditorOpen(false)
+  }
+
+  const submitCoupon = async (event) => {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await apiRequest('/coupons/seller', {
+        method: 'POST',
+        auth: true,
+        body: {
+          ...couponForm,
+          discountPercent: Number(couponForm.discountPercent),
+          expiresAt: couponForm.expiresAt ? new Date(couponForm.expiresAt).toISOString() : '',
+        },
+      })
+      setNotice(result.message)
+      setCouponEditorOpen(false)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const changeCouponStatus = async (coupon) => {
+    setWorkingKey(`coupon-${coupon._id}`)
+    setError('')
+    setNotice('')
+    try {
+      const result = await apiRequest(`/coupons/seller/${coupon._id}`, {
+        method: 'PATCH',
+        auth: true,
+        body: { isActive: !coupon.isActive },
+      })
+      setNotice(result.message)
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setWorkingKey('')
     }
   }
 
@@ -183,6 +271,12 @@ const SellerDashboard = () => {
   }
 
   const metrics = dashboard?.metrics
+  const salePrice = Number(form.price) * (100 - Number(form.saleDiscountPercent)) / 100
+  const validSalePreview = form.isHotSale
+    && Number.isFinite(salePrice)
+    && salePrice > 0
+    && Number(form.saleDiscountPercent) > 0
+    && Number(form.saleDiscountPercent) <= 100
 
   return (
     <StoreLayout>
@@ -238,6 +332,12 @@ const SellerDashboard = () => {
                         </div>
                         <p>{product.category} · Stock: {product.stock}</p>
                         <strong>{formatPrice(product.price, 'PKR')}</strong>
+                        {(product.isFeatured || product.isHotSale) && (
+                          <div className="seller-product-promotions">
+                            {product.isFeatured && <span>Most Recommended</span>}
+                            {product.isHotSale && <span>Hot Sale · {product.saleDiscountPercent}%</span>}
+                          </div>
+                        )}
                         <div className="seller-product-actions">
                           <button type="button" className="secondary-button" onClick={() => openEditor(product)}><Pencil size={14} /> Edit</button>
                           <button type="button" className="secondary-button" disabled={workingKey === `product-${product._id}`} onClick={() => changeVisibility(product)}>
@@ -253,6 +353,39 @@ const SellerDashboard = () => {
                 <div className="seller-empty"><Package size={22} /><h3>Your catalog starts here</h3><p>Add your first product and it will be published to the storefront right away.</p></div>
               )}
               {dashboard.productCount > dashboard.products.length && <p className="seller-list-limit">Showing the latest {dashboard.products.length} of {dashboard.productCount} products.</p>}
+            </section>
+
+            <section className="seller-content-section">
+              <div className="seller-section-heading">
+                <div><p className="eyebrow">Product offers</p><h2>Coupons</h2></div>
+                <button type="button" className="secondary-button" onClick={openCouponEditor} disabled={!activeProducts.length}>
+                  <Plus size={14} /> Create coupon
+                </button>
+              </div>
+              <p className="seller-muted">Coupons apply only to the published products you select, never to another seller’s catalog.</p>
+              {dashboard.coupons?.length ? (
+                <div className="seller-coupon-list">
+                  {dashboard.coupons.map((coupon) => (
+                    <article key={coupon._id}>
+                      <div>
+                        <strong>{coupon.code}</strong>
+                        <span>{coupon.discountPercent}% off · {coupon.productIds.length} product{coupon.productIds.length === 1 ? '' : 's'}</span>
+                        <small>{coupon.expiresAt ? `Expires ${new Date(coupon.expiresAt).toLocaleString()}` : 'No expiry date'}</small>
+                      </div>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={workingKey === `coupon-${coupon._id}`}
+                        onClick={() => changeCouponStatus(coupon)}
+                      >
+                        {coupon.isActive ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="seller-empty"><h3>No coupons yet</h3><p>Create a coupon and limit it to one or more of your published products.</p></div>
+              )}
             </section>
 
             <section className="seller-two-column">
@@ -367,6 +500,28 @@ const SellerDashboard = () => {
                   <label>Brand or maker<input maxLength="100" value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} /></label>
                   <label>Compare-at price (optional)<input type="number" min="0" step="0.01" value={form.compareAtPrice} onChange={(event) => setForm({ ...form, compareAtPrice: event.target.value })} /></label>
                 </div>
+                <label className="seller-checkbox">
+                  <input type="checkbox" checked={form.isFeatured} onChange={(event) => setForm({ ...form, isFeatured: event.target.checked })} />
+                  Add to Most Recommended
+                </label>
+                <fieldset className="seller-sale-settings">
+                  <legend>Sale &amp; promotion schedule</legend>
+                  <label className="seller-checkbox">
+                    <input type="checkbox" checked={form.isHotSale} onChange={(event) => setForm({ ...form, isHotSale: event.target.checked })} />
+                    <span><strong>Enable this product’s sale</strong><small>Sale pricing applies only within the selected dates.</small></span>
+                  </label>
+                  {form.isHotSale && (
+                    <div className="seller-sale-content">
+                      <div className="seller-sale-fields">
+                        <label>Discount (%)<input type="number" min="1" max="100" step="1" required value={form.saleDiscountPercent} onChange={(event) => setForm({ ...form, saleDiscountPercent: event.target.value })} /></label>
+                        <label>Sale starts<input type="datetime-local" required value={form.saleStartsAt} onChange={(event) => setForm({ ...form, saleStartsAt: event.target.value })} /></label>
+                        <label>Sale ends<input type="datetime-local" required min={form.saleStartsAt || undefined} value={form.saleEndsAt} onChange={(event) => setForm({ ...form, saleEndsAt: event.target.value })} /></label>
+                      </div>
+                      {validSalePreview && <p className="seller-sale-preview"><strong>{formatPrice(salePrice, 'PKR')}</strong><del>{formatPrice(Number(form.price), 'PKR')}</del><span>Customer price during sale</span></p>}
+                      <small className="seller-sale-note">When the schedule ends, the product automatically returns to its regular price.</small>
+                    </div>
+                  )}
+                </fieldset>
                 <label>Description<textarea required maxLength="3000" rows="4" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
                 <ImageCropUploader
                   value={form.imageUrl}
@@ -382,8 +537,49 @@ const SellerDashboard = () => {
                 <label>Features, one per line<textarea rows="3" value={form.features} onChange={(event) => setForm({ ...form, features: event.target.value })} /></label>
                 <label>Care instructions<input maxLength="500" value={form.careInstructions} onChange={(event) => setForm({ ...form, careInstructions: event.target.value })} /></label>
                 {error && <p className="form-error" role="alert">{error}</p>}
-                <p className="seller-editor-note"><AlertTriangle size={15} /> New products publish immediately. Make sure your price, stock, and description are accurate.</p>
+                <p className="seller-editor-note"><AlertTriangle size={15} /> New listings publish immediately. Sale pricing applies only within the selected schedule.</p>
                 <footer><button className="secondary-button" type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button className="primary-button" type="submit" disabled={saving}>{saving ? <><LoaderCircle className="spin" size={15} /> Saving…</> : editingProduct ? 'Save changes' : 'Publish product'}</button></footer>
+              </form>
+            </section>
+          </div>
+        )}
+        {couponEditorOpen && (
+          <div className="seller-editor-backdrop">
+            <section className="seller-editor seller-coupon-editor" role="dialog" aria-modal="true" aria-labelledby="seller-coupon-title">
+              <header>
+                <div><p className="eyebrow">Product offers</p><h2 id="seller-coupon-title">Create a coupon</h2></div>
+                <button type="button" className="icon-button" disabled={saving} onClick={closeCouponEditor} aria-label="Close coupon form">×</button>
+              </header>
+              <form onSubmit={submitCoupon}>
+                <label>Coupon code<input required minLength="3" maxLength="24" pattern="[A-Za-z0-9][A-Za-z0-9_-]{2,23}" value={couponForm.code} onChange={(event) => setCouponForm({ ...couponForm, code: event.target.value.toUpperCase() })} placeholder="e.g. DHAAGA10" /></label>
+                <div className="seller-form-row">
+                  <label>Discount (%)<input required type="number" min="1" max="100" step="1" value={couponForm.discountPercent} onChange={(event) => setCouponForm({ ...couponForm, discountPercent: event.target.value })} /></label>
+                  <label>Expiry (optional)<input type="datetime-local" value={couponForm.expiresAt} onChange={(event) => setCouponForm({ ...couponForm, expiresAt: event.target.value })} /></label>
+                </div>
+                <fieldset className="seller-coupon-products">
+                  <legend>Products this coupon applies to</legend>
+                  <p>Select at least one of your currently published products.</p>
+                  {activeProducts.length ? activeProducts.map((product) => (
+                    <label key={product._id}>
+                      <input
+                        type="checkbox"
+                        checked={couponForm.productIds.includes(product._id)}
+                        onChange={(event) => setCouponForm((current) => ({
+                          ...current,
+                          productIds: event.target.checked
+                            ? [...current.productIds, product._id]
+                            : current.productIds.filter((productId) => productId !== product._id),
+                        }))}
+                      />
+                      <span>{product.name}</span>
+                    </label>
+                  )) : <p>No published products are available for a coupon.</p>}
+                </fieldset>
+                {error && <p className="form-error" role="alert">{error}</p>}
+                <footer>
+                  <button className="secondary-button" type="button" disabled={saving} onClick={closeCouponEditor}>Cancel</button>
+                  <button className="primary-button" type="submit" disabled={saving || !activeProducts.length}>{saving ? 'Saving…' : 'Create coupon'}</button>
+                </footer>
               </form>
             </section>
           </div>

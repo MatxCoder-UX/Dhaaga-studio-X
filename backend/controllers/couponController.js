@@ -6,7 +6,7 @@ import { findUsableCoupon, normalizeCouponCode } from '../services/couponService
 
 const isValidCouponCode = (code) => /^[A-Z0-9][A-Z0-9_-]{2,23}$/.test(code);
 
-const parseCouponDetails = async (body = {}) => {
+export const parseCouponDetails = async (body = {}, sellerId = null) => {
   const code = normalizeCouponCode(body.code);
   const discountPercent = Number(body.discountPercent);
   const rawExpiresAt = body.expiresAt;
@@ -26,10 +26,21 @@ const parseCouponDetails = async (body = {}) => {
     return { error: 'Choose valid products for this coupon.' };
   }
   const productIds = [...new Set(requestedProductIds.map((productId) => productId.toString()))];
+  if (sellerId && !productIds.length) {
+    return { error: 'Select at least one of your published products for this coupon.' };
+  }
   if (productIds.length) {
-    const activeProductCount = await Product.countDocuments({ _id: { $in: productIds }, isActive: true });
+    const activeProductCount = await Product.countDocuments({
+      _id: { $in: productIds },
+      isActive: true,
+      ...(sellerId ? { seller: sellerId } : {}),
+    });
     if (activeProductCount !== productIds.length) {
-      return { error: 'Coupons can only target products that are currently active.' };
+      return {
+        error: sellerId
+          ? 'Coupons can only target your own products that are currently published.'
+          : 'Coupons can only target products that are currently active.',
+      };
     }
   }
   if (rawExpiresAt !== '' && rawExpiresAt != null) {
@@ -42,7 +53,7 @@ const parseCouponDetails = async (body = {}) => {
     }
   }
 
-  return { value: { code, discountPercent, productIds, expiresAt } };
+  return { value: { code, discountPercent, productIds, seller: sellerId, expiresAt } };
 };
 
 export const getActiveCoupons = async (_req, res, next) => {
@@ -181,6 +192,41 @@ export const deleteAdminCoupon = async (req, res, next) => {
     const coupon = await Coupon.findByIdAndDelete(req.params.id);
     if (!coupon) return res.status(404).json({ message: 'Coupon not found.' });
     return res.status(200).json({ message: 'Coupon deleted successfully.' });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const createSellerCoupon = async (req, res, next) => {
+  try {
+    const result = await parseCouponDetails(req.body || {}, req.user._id);
+    if (result.error) return res.status(400).json({ message: result.error });
+    const coupon = await Coupon.create(result.value);
+    return res.status(201).json({ message: 'Your product coupon has been created.', coupon });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'That coupon code already exists.' });
+    return next(error);
+  }
+};
+
+export const updateSellerCoupon = async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid coupon ID.' });
+    }
+    if (typeof req.body?.isActive !== 'boolean') {
+      return res.status(400).json({ message: 'Coupon status must be active or inactive.' });
+    }
+    const coupon = await Coupon.findOneAndUpdate(
+      { _id: req.params.id, seller: req.user._id },
+      { isActive: req.body.isActive },
+      { new: true, runValidators: true },
+    );
+    if (!coupon) return res.status(404).json({ message: 'Your coupon was not found.' });
+    return res.status(200).json({
+      message: `Your coupon was ${coupon.isActive ? 'activated' : 'deactivated'}.`,
+      coupon,
+    });
   } catch (error) {
     return next(error);
   }

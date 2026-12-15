@@ -58,16 +58,12 @@ const DepartmentPage = () => {
       />
       <main className="department-page">
         <section className="department-hero">
-          <img
-            src={`https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=1200&q=76`}
-            srcSet={[480, 768, 1200, 1600]
-              .map((width) => `https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=${width}&q=76 ${width}w`)
-              .join(', ')}
-            sizes="100vw"
-            loading="eager"
-            fetchPriority="high"
-            decoding="async"
-            alt=""
+          <div
+            className="department-hero-background"
+            style={{
+              backgroundImage: `url("https://images.unsplash.com/${department.image}?auto=format&fit=crop&w=1600&q=76")`,
+            }}
+            aria-hidden="true"
           />
           <div className="department-hero-shade" />
           <div className="department-hero-copy">

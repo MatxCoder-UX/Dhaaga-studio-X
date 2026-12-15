@@ -1219,8 +1219,7 @@ img { display: block; max-width: 100%; }
 .collection-page .shop-section { padding-top: 68px; }
 .department-page .shop-section { width: min(100% - 64px, 1180px); padding-top: 65px; }
 .department-hero { position: relative; display: flex; min-height: clamp(360px, 48vw, 540px); align-items: center; overflow: hidden; background: #77796f; }
-.department-hero > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 1.2s cubic-bezier(.2,.8,.2,1); }
-.department-hero:hover > img { transform: scale(1.035); }
+.department-hero-background { position: absolute; inset: 0; background-color: #77796f; background-position: center; background-repeat: no-repeat; background-size: cover; background-attachment: fixed; }
 .department-hero-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(25,31,26,.76), rgba(25,31,26,.12) 76%), linear-gradient(0deg, rgba(25,31,26,.18), transparent 55%); }
 .department-hero-copy { position: relative; z-index: 1; width: min(100% - 56px, 1180px); margin: 0 auto; padding: 75px 0; color: #fff; animation: content-rise .7s cubic-bezier(.2,.8,.2,1) both; }
 .department-hero-copy .eyebrow { color: #e7cfaa; }

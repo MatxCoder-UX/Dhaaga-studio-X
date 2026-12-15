@@ -1,24 +1,29 @@
 import mongoose from 'mongoose';
 import Complaint from '../models/Complaint.js';
+import Coupon from '../models/Coupon.js';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
+import { parseCouponDetails } from './couponController.js';
 import { readProduct } from './productController.js';
 import {
   canAdvanceSellerItemStatus,
   sellerItemStatusTransitions,
 } from '../services/marketplaceService.js';
+import { createProductSaleHistoryEntry, recordProductSaleChange } from '../services/productSales.js';
 
 const sameId = (left, right) => left?.toString() === right?.toString();
 
-const readSellerProduct = (body, existingProduct = null) => readProduct({
-  ...(body || {}),
-  isActive: true,
-  isFeatured: false,
-  isHotSale: false,
-  saleDiscountPercent: 0,
-  saleStartsAt: '',
-  saleEndsAt: '',
-}, existingProduct);
+export const readSellerProduct = (body, existingProduct = null) => {
+  const result = readProduct({
+    ...(body || {}),
+    isActive: true,
+  }, existingProduct);
+  if (result.error) return result;
+  if (result.value.isHotSale && result.value.saleEndsAt?.getTime() <= Date.now()) {
+    return { error: 'Hot Sale end time must be in the future.' };
+  }
+  return result;
+};
 
 const sellerOrderResponse = (order, sellerId) => {
   const settlement = order.sellerSettlements?.find((entry) => sameId(entry.seller, sellerId));
@@ -64,6 +69,7 @@ export const getSellerDashboard = async (req, res, next) => {
     const [
       products,
       productCount,
+      coupons,
       orders,
       sales,
       settlementTotals,
@@ -72,6 +78,10 @@ export const getSellerDashboard = async (req, res, next) => {
     ] = await Promise.all([
       Product.find({ seller: sellerId }).sort({ updatedAt: -1 }).limit(100).lean(),
       Product.countDocuments({ seller: sellerId }),
+      Coupon.find({ seller: sellerId })
+        .select('code discountPercent productIds expiresAt isActive')
+        .sort({ createdAt: -1 })
+        .lean(),
       Order.find({ 'items.seller': sellerId })
         .select('orderNumber user items shippingAddress status paymentStatus currency sellerSettlements createdAt')
         .populate('user', 'name')
@@ -206,6 +216,7 @@ export const getSellerDashboard = async (req, res, next) => {
     return res.status(200).json({
       products,
       productCount,
+      coupons,
       orders: sellerOrders,
       complaints: complaintRecords,
       topProducts: sales,
@@ -235,12 +246,9 @@ export const createSellerProduct = async (req, res, next) => {
       ...result.value,
       seller: req.user._id,
       isActive: true,
-      isFeatured: false,
-      isHotSale: false,
-      saleDiscountPercent: 0,
-      saleStartsAt: null,
-      saleEndsAt: null,
-      saleHistory: [],
+      saleHistory: result.value.isHotSale
+        ? [createProductSaleHistoryEntry(result.value, result.value)]
+        : [],
     });
     return res.status(201).json({ message: 'Your product is now published.', product });
   } catch (error) {
@@ -254,7 +262,7 @@ export const updateSellerProduct = async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: 'Invalid product ID.' });
     }
-    const product = await Product.findOne({ _id: req.params.id, seller: req.user._id });
+    const product = await Product.findOne({ _id: req.params.id, seller: req.user._id }).select('+saleHistory');
     if (!product) return res.status(404).json({ message: 'Your product was not found.' });
 
     const result = readSellerProduct(req.body, product);
@@ -268,14 +276,10 @@ export const updateSellerProduct = async (req, res, next) => {
       return res.status(409).json({ message: 'Ask the store administrator to end the scheduled sale before changing this product’s price.' });
     }
 
+    recordProductSaleChange(product, result.value, new Date());
     Object.assign(product, result.value, {
       seller: req.user._id,
       isActive: product.isActive,
-      isFeatured: product.isFeatured,
-      isHotSale: product.isHotSale,
-      saleDiscountPercent: product.saleDiscountPercent,
-      saleStartsAt: product.saleStartsAt,
-      saleEndsAt: product.saleEndsAt,
     });
     await product.save();
     return res.status(200).json({ message: 'Your product has been updated.', product });
