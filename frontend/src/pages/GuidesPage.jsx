@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ArrowUpRight } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Clock3 } from 'lucide-react'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
 import SeoMetadata from '../components/SeoMetadata'
 import StoreLayout from '../components/StoreLayout'
@@ -31,18 +31,22 @@ const GuidesPage = () => {
         type={guide ? 'article' : 'website'}
       />
       <main className="guides-page">
-        <Link className="guides-back-link" to={guide ? '/guides' : '/'}>
+        <Link className={`guides-back-link${guide ? ' guides-article-back-link' : ''}`} to={guide ? '/guides' : '/'}>
           <ArrowLeft size={15} /> {guide ? 'All guides' : 'Dhaaga Studio'}
         </Link>
         {guide ? (
           <article className="guide-article">
-            <header className="guides-hero">
-              <p className="eyebrow">Dhaaga Studio Journal · {guide.readingTime}</p>
+            <header className="guides-hero guides-article-hero">
+              <p className="eyebrow guides-article-kicker">Dhaaga Studio Journal</p>
               <h1>{guide.title}</h1>
               <p className="guides-summary">{guide.summary}</p>
-              <time dateTime={guide.publishedAt}>
-                {new Intl.DateTimeFormat('en-PK', { dateStyle: 'long' }).format(new Date(`${guide.publishedAt}T12:00:00`))}
-              </time>
+              <div className="guide-article-meta">
+                <span className="guide-reading-time"><Clock3 size={14} aria-hidden="true" /> {guide.readingTime}</span>
+                <time dateTime={guide.publishedAt}>
+                  <CalendarDays size={14} aria-hidden="true" />
+                  {new Intl.DateTimeFormat('en-PK', { dateStyle: 'long' }).format(new Date(`${guide.publishedAt}T12:00:00`))}
+                </time>
+              </div>
             </header>
             <div className="guide-content">
               <p className="guide-intro">{guide.intro}</p>
