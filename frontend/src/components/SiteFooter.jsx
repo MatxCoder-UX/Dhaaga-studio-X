@@ -68,6 +68,7 @@ const SiteFooter = () => {
           <Link to="/">Shop all</Link>
           <Link to="/contact">Customer care</Link>
           <Link to="/contact">Contact</Link>
+          <Link to="/guides">Style & Home Guides</Link>
           <Link to="/terms">Terms & Conditions</Link>
           <Link to="/orders">Your orders</Link>
           <button

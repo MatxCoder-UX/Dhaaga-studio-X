@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, Clock3, Heart, Minus, PackageX, Plus, ShieldCheck, ShoppingBag, Sparkles, Star, Truck } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
+import SeoMetadata from '../components/SeoMetadata'
 import FeedbackMessage from '../components/FeedbackMessage'
 import useAuth from '../context/useAuth'
 import { useCart } from '../context/useCart'
@@ -9,6 +10,7 @@ import useWishlist from '../context/useWishlist'
 import { apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
 import AppLoader from '../components/AppLoader'
 import { formatSaleCountdown, getSalePrice, getSaleTimeRemaining, isSaleActive, isSaleScheduled, useSaleClock } from '../lib/sales'
+import { createProductStructuredData } from '../lib/seo'
 
 const ratingLabels = ['', 'Needs improvement', 'It was okay', 'Good', 'Very good', 'Loved it!']
 
@@ -60,6 +62,16 @@ const ProductDetail = () => {
   const activeSale = isSaleActive(product, saleNow)
   const scheduledSale = isSaleScheduled(product, saleNow)
   const currentPrice = product ? getSalePrice(product, saleNow) : 0
+  const productImage = product ? resolveMediaUrl(product.imageUrl) : ''
+  const productStructuredData = useMemo(() => (
+    product
+      ? createProductStructuredData(product, {
+        price: currentPrice,
+        imageUrl: productImage,
+        pathname: location.pathname,
+      })
+      : null
+  ), [currentPrice, location.pathname, product, productImage])
   const compareAtPrice = activeSale ? product.price : product?.compareAtPrice
   const galleryImages = product
     ? [...new Set([product.imageUrl, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean))]
@@ -225,6 +237,21 @@ const ProductDetail = () => {
 
   return (
     <StoreLayout>
+      {product ? (
+        <SeoMetadata
+          title={`${product.name} | ${product.category || 'Everyday Essentials'} in Pakistan | Dhaaga Studio`}
+          description={`${product.description || product.name} Shop online in Pakistan at Dhaaga Studio.`}
+          image={productImage}
+          structuredData={productStructuredData}
+          type="product"
+        />
+      ) : (
+        <SeoMetadata
+          title="Product | Dhaaga Studio"
+          description="Discover everyday fashion and essentials at Dhaaga Studio."
+          robots="noindex, nofollow"
+        />
+      )}
       <main className="detail-page">
         <Link className="back-link" to="/#shop"><ArrowLeft size={16} /> Back to collection</Link>
         {isLoading && <div className="detail-loading"><AppLoader label="Finding your piece" /></div>}

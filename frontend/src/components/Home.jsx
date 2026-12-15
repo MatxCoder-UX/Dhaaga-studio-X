@@ -2,10 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Leaf, PackageCheck, Sparkles } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import useAuth from '../context/useAuth'
+import guides from '../data/guides'
 import { getProductCategories } from '../lib/api'
+import SeoMetadata from './SeoMetadata'
 import CustomerCareSection from './CustomerCareSection'
 import ProductGrid from './ProductGrid'
 import StoreLayout from './StoreLayout'
+import { createStoreStructuredData } from '../lib/seo'
+
+const homeStructuredData = createStoreStructuredData()
 
 const heroSlides = [
   {
@@ -152,6 +157,11 @@ const Home = () => {
 
   return (
     <StoreLayout>
+      <SeoMetadata
+        title="Dhaaga Studio Pakistan | Everyday Fashion & Essentials"
+        description="Shop everyday fashion, clothing, shoes, accessories and home essentials online in Pakistan at Dhaaga Studio."
+        structuredData={homeStructuredData}
+      />
       <main>
         <section
           className="hero hero-editorial"
@@ -370,6 +380,25 @@ const Home = () => {
           sectionId="most-recommended"
         />
         <ProductGrid onBuyNow={handleBuyNow} showCategoryFilters={false} />
+
+        <section className="home-guides" aria-labelledby="home-guides-heading">
+          <div className="home-guides-heading">
+            <p className="eyebrow">The Dhaaga Journal</p>
+            <h2 id="home-guides-heading">Helpful ideas for everyday life.</h2>
+            <p>Practical notes on choosing clothes, styling your wardrobe and organizing your home.</p>
+          </div>
+          <div className="home-guides-grid">
+            {guides.map((guide) => (
+              <article className="home-guide-card" key={guide.slug}>
+                <span>{guide.readingTime}</span>
+                <h3><Link to={`/guides/${guide.slug}`}>{guide.title}</Link></h3>
+                <p>{guide.summary}</p>
+                <Link className="home-guide-link" to={`/guides/${guide.slug}`}>Read the guide <ArrowRight size={14} /></Link>
+              </article>
+            ))}
+          </div>
+          <Link className="home-guides-all" to="/guides">Explore all guides <ArrowUpRight size={15} /></Link>
+        </section>
 
         <CustomerCareSection />
       </main>

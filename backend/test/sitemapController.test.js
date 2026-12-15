@@ -56,6 +56,8 @@ test('sitemap lists public pages, department routes, and active product slugs', 
   assert.equal(response.contentType, 'application/xml');
   assert.equal(selectedFields, 'slug updatedAt');
   assert.match(response.body, /https:\/\/dhaaga-studio-x\.vercel\.app\/contact/);
+  assert.match(response.body, /https:\/\/dhaaga-studio-x\.vercel\.app\/guides/);
+  assert.match(response.body, /\/guides\/small-home-storage-ideas/);
   assert.match(response.body, /\/departments\/womenswear\/kurtas-tunics/);
   assert.match(response.body, /\/products\/everyday-shirt/);
   assert.match(response.body, /<lastmod>2026-12-01T12:00:00\.000Z<\/lastmod>/);

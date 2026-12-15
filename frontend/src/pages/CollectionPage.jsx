@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import ProductGrid from '../components/ProductGrid'
+import SeoMetadata from '../components/SeoMetadata'
 import StoreLayout from '../components/StoreLayout'
 import useAuth from '../context/useAuth'
 
@@ -80,6 +81,10 @@ const CollectionPage = ({ featuredType }) => {
 
   return (
     <StoreLayout>
+      <SeoMetadata
+        title={`${collection.title} Online in Pakistan | Dhaaga Studio`}
+        description={`Shop ${collection.title.toLowerCase()} online in Pakistan at Dhaaga Studio. ${collection.description}`}
+      />
       <main className="collection-page">
         <section className="collection-intro">
           <Link className="collection-back" to="/">Dhaaga / Collections</Link>

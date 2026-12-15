@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight } from 'lucide-react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import ProductGrid from '../components/ProductGrid'
+import SeoMetadata from '../components/SeoMetadata'
 import StoreLayout from '../components/StoreLayout'
 import useAuth from '../context/useAuth'
 import { apiRequest } from '../lib/api'
@@ -51,6 +52,10 @@ const DepartmentPage = () => {
 
   return (
     <StoreLayout>
+      <SeoMetadata
+        title={`${selectedSubcategory?.name || department.name} Online in Pakistan | Dhaaga Studio`}
+        description={`Shop ${selectedSubcategory?.name || department.name} online in Pakistan at Dhaaga Studio. ${department.description || ''}`}
+      />
       <main className="department-page">
         <section className="department-intro">
           {selectedSubcategory ? (

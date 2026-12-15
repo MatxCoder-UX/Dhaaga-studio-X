@@ -3,6 +3,7 @@ import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-do
 import Home from './components/Home'
 import AppLoader from './components/AppLoader'
 import ProtectedRoute from './components/ProtectedRoute'
+import SeoMetadata from './components/SeoMetadata'
 import StoreLayout from './components/StoreLayout'
 import { AuthProvider } from './context/AuthContext'
 import useAuth from './context/useAuth'
@@ -18,6 +19,7 @@ const CollectionPage = lazy(() => import('./pages/CollectionPage'))
 const Contact = lazy(() => import('./pages/Contact'))
 const DepartmentPage = lazy(() => import('./pages/DepartmentPage'))
 const Favorites = lazy(() => import('./pages/Favorites'))
+const GuidesPage = lazy(() => import('./pages/GuidesPage'))
 const Login = lazy(() => import('./pages/Login'))
 const OrderConfirmation = lazy(() => import('./pages/OrderConfirmation'))
 const OrderEmailAction = lazy(() => import('./pages/OrderEmailAction'))
@@ -101,8 +103,24 @@ const ScrollRevealObserver = () => {
 
 const NotFound = () => (
   <StoreLayout>
+    <SeoMetadata
+      title="Page not found | Dhaaga Studio"
+      description="The page you are looking for could not be found at Dhaaga Studio."
+      robots="noindex, nofollow"
+    />
     <main className="not-found"><p className="eyebrow">404 / Not found</p><h1>This page took a different turn.</h1><Link className="primary-button" to="/">Return to the collection</Link></main>
   </StoreLayout>
+)
+
+const NoIndexPage = ({ title, children }) => (
+  <>
+    <SeoMetadata
+      title={`${title} | Dhaaga Studio`}
+      description={`Manage your ${title.toLowerCase()} on Dhaaga Studio.`}
+      robots="noindex, nofollow"
+    />
+    {children}
+  </>
 )
 
 const OAuthCallback = () => {
@@ -152,17 +170,19 @@ const App = () => (
               <Route path="/most-recommended" element={<CollectionPage featuredType="most-recommended" />} />
               <Route path="/contact" element={<Contact />} />
               <Route path="/terms" element={<Terms />} />
-              <Route path="/favorites" element={<Favorites />} />
-              <Route path="/cart" element={<Cart />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/oauth/callback" element={<OAuthCallback />} />
-              <Route path="/checkout" element={<ProtectedRoute><Checkout /></ProtectedRoute>} />
-              <Route path="/orders" element={<ProtectedRoute><Orders /></ProtectedRoute>} />
-              <Route path="/settings/profile" element={<ProtectedRoute><ProfileSettings /></ProtectedRoute>} />
-              <Route path="/seller" element={<ProtectedRoute><SellerDashboard /></ProtectedRoute>} />
-              <Route path="/order-confirmation/:orderNumber" element={<ProtectedRoute><OrderConfirmation /></ProtectedRoute>} />
-              <Route path="/order-email-action" element={<OrderEmailAction />} />
-              <Route path="/admin" element={<ProtectedRoute admin><AdminDashboard /></ProtectedRoute>} />
+              <Route path="/guides" element={<GuidesPage />} />
+              <Route path="/guides/:slug" element={<GuidesPage />} />
+              <Route path="/favorites" element={<NoIndexPage title="Favorites"><Favorites /></NoIndexPage>} />
+              <Route path="/cart" element={<NoIndexPage title="Shopping cart"><Cart /></NoIndexPage>} />
+              <Route path="/login" element={<NoIndexPage title="Sign in"><Login /></NoIndexPage>} />
+              <Route path="/oauth/callback" element={<NoIndexPage title="Sign in"><OAuthCallback /></NoIndexPage>} />
+              <Route path="/checkout" element={<NoIndexPage title="Checkout"><ProtectedRoute><Checkout /></ProtectedRoute></NoIndexPage>} />
+              <Route path="/orders" element={<NoIndexPage title="Orders"><ProtectedRoute><Orders /></ProtectedRoute></NoIndexPage>} />
+              <Route path="/settings/profile" element={<NoIndexPage title="Profile settings"><ProtectedRoute><ProfileSettings /></ProtectedRoute></NoIndexPage>} />
+              <Route path="/seller" element={<NoIndexPage title="Seller dashboard"><ProtectedRoute><SellerDashboard /></ProtectedRoute></NoIndexPage>} />
+              <Route path="/order-confirmation/:orderNumber" element={<NoIndexPage title="Order confirmation"><ProtectedRoute><OrderConfirmation /></ProtectedRoute></NoIndexPage>} />
+              <Route path="/order-email-action" element={<NoIndexPage title="Order email action"><OrderEmailAction /></NoIndexPage>} />
+              <Route path="/admin" element={<NoIndexPage title="Admin dashboard"><ProtectedRoute admin><AdminDashboard /></ProtectedRoute></NoIndexPage>} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, ArrowUpRight, AtSign, Camera, MessageCircle, Phone, ShoppingBag, Smartphone } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
+import SeoMetadata from '../components/SeoMetadata'
 import AppLoader from '../components/AppLoader'
 import { getPublicContactSettings } from '../lib/api'
 import { getWhatsAppUrl } from '../lib/contact'
@@ -77,6 +78,10 @@ const Contact = () => {
 
   return (
     <StoreLayout>
+      <SeoMetadata
+        title="Contact Dhaaga Studio | Customer Support in Pakistan"
+        description="Contact Dhaaga Studio for help with clothing, product details, delivery and orders in Pakistan."
+      />
       {isLoading && <AppLoader label="Loading contact details" />}
       <main className="contact-page">
         <section className="contact-hero">

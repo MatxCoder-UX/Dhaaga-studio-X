@@ -1,6 +1,7 @@
 import { ArrowLeft, CreditCard, PackageCheck, ShieldCheck, Truck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import StoreLayout from '../components/StoreLayout'
+import SeoMetadata from '../components/SeoMetadata'
 
 const termsRibbons = [
   {
@@ -39,6 +40,10 @@ const termsRibbons = [
 
 const Terms = () => (
   <StoreLayout>
+    <SeoMetadata
+      title="Shopping Terms & Conditions | Dhaaga Studio"
+      description="Read Dhaaga Studio's terms for products, orders, pricing, delivery, accounts and website use."
+    />
     <main className="terms-page">
       <header className="terms-hero">
         <div>

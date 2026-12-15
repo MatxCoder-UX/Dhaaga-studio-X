@@ -18,7 +18,16 @@ export const buildSitemapXml = (products, storeUrl = getStoreUrl()) => {
     entries.set(loc, { loc, updatedAt });
   };
 
-  ['', '/contact', '/hot-sale', '/most-recommended'].forEach((path) => addUrl(path));
+  [
+    '',
+    '/contact',
+    '/hot-sale',
+    '/most-recommended',
+    '/guides',
+    '/guides/small-home-storage-ideas',
+    '/guides/how-to-choose-clothes-online',
+    '/guides/build-a-versatile-everyday-wardrobe',
+  ].forEach((path) => addUrl(path));
   productDepartments.forEach((department) => {
     addUrl(`/departments/${encodeURIComponent(department.slug)}`);
     department.subcategories.forEach(({ slug }) => {
