@@ -40,5 +40,6 @@ const supplierPurchaseSchema = new mongoose.Schema(
 
 supplierPurchaseSchema.index({ purchasedAt: -1 });
 supplierPurchaseSchema.index({ supplierName: 1, purchasedAt: -1 });
+supplierPurchaseSchema.index({ 'items.product': 1 });
 
 export default mongoose.model('SupplierPurchase', supplierPurchaseSchema);

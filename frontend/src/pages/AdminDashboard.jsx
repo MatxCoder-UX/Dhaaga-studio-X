@@ -233,6 +233,7 @@ const AdminDashboard = () => {
   const [userEditor, setUserEditor] = useState(null)
   const [userForm, setUserForm] = useState({ name: '', username: '', email: '', password: '' })
   const [customerDetails, setCustomerDetails] = useState(null)
+  const [productDetails, setProductDetails] = useState(null)
   const [deletingUser, setDeletingUser] = useState(null)
   const [deleteMode, setDeleteMode] = useState('archive')
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
@@ -312,6 +313,23 @@ const AdminDashboard = () => {
       setError(requestError.message)
     } finally {
       setIsWorking(false)
+    }
+  }
+  const openProductDetails = async (product) => {
+    setProductDetails({ product, purchases: [], loading: true, error: '' })
+    try {
+      const purchases = await apiRequest(`/admin/purchases?productId=${encodeURIComponent(product._id)}`, { auth: true })
+      setProductDetails((current) => (
+        current?.product._id === product._id
+          ? { ...current, purchases, loading: false }
+          : current
+      ))
+    } catch (requestError) {
+      setProductDetails((current) => (
+        current?.product._id === product._id
+          ? { ...current, loading: false, error: requestError.message }
+          : current
+      ))
     }
   }
   const reviewCategoryRequest = async (request, status) => {
@@ -503,10 +521,18 @@ const AdminDashboard = () => {
     product.seller && product.approvalStatus === 'pending'
   )).filter((product) => {
     const query = approvalSearch.trim().toLowerCase()
-    return !query || `${product.name} ${product.seller?.name || ''} ${product.seller?.email || ''} ${product.category || ''} ${product.department || ''}`
+    return !query || `${product.name} ${product.brand || ''} ${product.description || ''} ${product.features?.join(' ') || ''} ${product.uses?.join(' ') || ''} ${product.seller?.name || ''} ${product.seller?.email || ''} ${product.category || ''} ${product.department || ''} ${product.material || ''}`
       .toLowerCase()
       .includes(query)
   })
+  const productDetailPurchases = productDetails?.purchases
+    .map((purchase) => ({
+      ...purchase,
+      matchingItems: (purchase.items || []).filter((item) => (
+        String(item.product?._id || item.product) === String(productDetails.product._id)
+      )),
+    }))
+    .filter((purchase) => purchase.matchingItems.length) || []
   const displayedProducts = products.filter((product) => {
     const query = productCatalogSearch.trim().toLowerCase()
     return !query || `${product.name} ${product.brand || ''} ${product.category || ''} ${product.department || ''} ${product.seller?.name || ''} ${product.seller?.email || ''}`
@@ -1533,8 +1559,7 @@ const AdminDashboard = () => {
           {!loading && activeSection === 'products' && (
             <section className="admin-panel full-panel">
               <div className="panel-heading"><div><span className="eyebrow">Your catalog</span><h2>Manage products</h2></div><button className="primary-button compact-button" type="button" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor()}><Plus size={16} /> Add product</button></div>
-              {pendingProductCount > 0 && (
-                <section className="product-review-queue" aria-label="Pending seller product approvals">
+              <section className="product-review-queue" aria-label="Pending seller product approvals">
                   <div className="panel-heading">
                     <div><span className="eyebrow">Seller requests</span><h3>Product approvals</h3></div>
                     <span className="panel-count">{pendingProductCount} pending</span>
@@ -1549,7 +1574,7 @@ const AdminDashboard = () => {
                       placeholder="Search pending products or sellers..."
                     />
                   </label>
-                  {pendingSellerProducts.length ? pendingSellerProducts.map((product) => (
+                  {pendingProductCount === 0 ? <p className="table-empty">There are no pending seller product requests.</p> : pendingSellerProducts.length ? pendingSellerProducts.map((product) => (
                     <article className="product-review-item" key={product._id}>
                       <img src={resolveMediaUrl(product.imageUrl)} alt="" />
                       <div className="product-review-copy">
@@ -1558,13 +1583,13 @@ const AdminDashboard = () => {
                         <small>{product.seller?.name || 'Seller'} · {product.seller?.email || 'No email'} · {formatDate(product.updatedAt)}</small>
                       </div>
                       <div className="table-actions">
+                        <button type="button" className="small-action" onClick={() => openProductDetails(product)}><Eye size={13} aria-hidden="true" /><span>Details</span></button>
                         <button type="button" className="small-action" disabled={isWorking} onClick={() => reviewProduct(product, 'approved')}>Approve</button>
                         <button type="button" className="small-action danger" disabled={isWorking} onClick={() => reviewProduct(product, 'rejected')}>Reject</button>
                       </div>
                     </article>
                   )) : <p className="table-empty">No pending products match that search.</p>}
-                </section>
-              )}
+              </section>
               {categoryRequests.length > 0 && (
                 <section className="category-review-queue" aria-label="Pending seller category approvals">
                   <div className="panel-heading"><div><span className="eyebrow">Seller requests</span><h3>Category approvals</h3></div><span className="panel-count">{categoryRequests.length} pending</span></div>
@@ -2507,6 +2532,76 @@ const AdminDashboard = () => {
                 </section>
               </>
             )}
+          </section>
+        </div>
+      )}
+
+      {productDetails && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setProductDetails(null) }}>
+          <section className="user-editor product-review-details-dialog" role="dialog" aria-modal="true" aria-labelledby="product-review-details-title">
+            <div className="editor-heading">
+              <div><p className="eyebrow">Seller product request</p><h2 id="product-review-details-title">{productDetails.product.name}</h2></div>
+              <button type="button" className="icon-button" aria-label="Close product details" onClick={() => setProductDetails(null)}><X size={20} /></button>
+            </div>
+            <div className="product-review-details-content">
+              <div className="product-review-details-summary">
+                <img src={resolveMediaUrl(productDetails.product.imageUrl)} alt={productDetails.product.name} />
+                <div className="customer-bio-grid">
+                  <div><small>Seller</small><strong>{productDetails.product.seller?.name || 'Seller'}</strong></div>
+                  <div><small>Seller email / account code</small><strong>{productDetails.product.seller?.email || 'Not provided'} · {productDetails.product.seller?.accountCode || 'N/A'}</strong></div>
+                  <div><small>Department / category</small><strong>{departmentCatalog.find(({ slug }) => slug === productDetails.product.department)?.name || productDetails.product.department || 'Not set'} · {productDetails.product.category || 'Not set'}</strong></div>
+                  <div><small>Brand / price / stock</small><strong>{productDetails.product.brand || 'Not set'} · {formatPrice(productDetails.product.price)} · {productDetails.product.stock} units</strong></div>
+                  <div><small>Listing submitted</small><strong>{formatDate(productDetails.product.updatedAt)}</strong></div>
+                  <div><small>Promotion</small><strong>{productDetails.product.isHotSale ? `${productDetails.product.saleDiscountPercent || 0}% sale` : 'No sale'}</strong></div>
+                </div>
+              </div>
+              <section className="customer-history-section">
+                <h3>Product information</h3>
+                <p>{productDetails.product.description || 'No description provided.'}</p>
+                <div className="customer-bio-grid">
+                  <div><small>Material</small><strong>{productDetails.product.material || 'Not provided'}</strong></div>
+                  <div><small>Dimensions</small><strong>{productDetails.product.dimensions || 'Not provided'}</strong></div>
+                  <div><small>Sizes</small><strong>{productDetails.product.sizes?.join(', ') || 'Not provided'}</strong></div>
+                  <div><small>Colors</small><strong>{productDetails.product.colors?.map(({ name, isAvailable }) => `${name}${isAvailable ? '' : ' (unavailable)'}`).join(', ') || 'Not provided'}</strong></div>
+                  <div><small>Care instructions</small><strong>{productDetails.product.careInstructions || 'Not provided'}</strong></div>
+                  <div><small>Features / uses</small><strong>{[...(productDetails.product.features || []), ...(productDetails.product.uses || [])].join(', ') || 'Not provided'}</strong></div>
+                </div>
+              </section>
+              <section className="customer-history-section">
+                <h3>Supplier and purchase source</h3>
+                {productDetails.loading ? <div className="contact-settings-loading"><AppLoader label="Loading supplier purchase records" /></div>
+                  : productDetails.error ? <p className="product-review-details-error" role="alert">{productDetails.error}</p>
+                    : productDetailPurchases.length ? productDetailPurchases.map((purchase) => (
+                      <article className="product-source-record" key={purchase._id}>
+                        <div className="product-source-heading">
+                          <strong>{purchase.supplierName}</strong>
+                          <time>{formatDate(purchase.purchasedAt)}</time>
+                        </div>
+                        <p>
+                          {purchase.invoiceNumber ? `Invoice ${purchase.invoiceNumber} · ` : ''}
+                          {[purchase.supplierPhone, purchase.supplierEmail].filter(Boolean).join(' · ') || 'No supplier contact recorded'}
+                        </p>
+                        {purchase.matchingItems.map((item, index) => (
+                          <div className="customer-history-row" key={`${purchase._id}-${index}`}>
+                            <span><strong>{item.productName} · Qty {item.quantity}</strong><small>Unit cost {formatPrice(item.unitCost)}</small></span>
+                            <strong>{formatPrice(item.lineTotal)}</strong>
+                          </div>
+                        ))}
+                        <div className="customer-bio-grid product-source-totals">
+                          <div><small>Total purchase</small><strong>{formatPrice(purchase.total)}</strong></div>
+                          <div><small>Paid to supplier</small><strong>{formatPrice(purchase.amountPaid)}</strong></div>
+                          <div><small>Balance due</small><strong>{formatPrice(purchase.balanceDue)}</strong></div>
+                        </div>
+                        {purchase.payments?.length > 0 && (
+                          <div className="product-source-payments">
+                            {purchase.payments.map((payment, index) => <small key={`${purchase._id}-payment-${index}`}>Payment {formatPrice(payment.amount)} · {payment.method} · {formatDate(payment.paidAt)}{payment.reference ? ` · ${payment.reference}` : ''}</small>)}
+                          </div>
+                        )}
+                        {purchase.notes && <p className="product-source-notes">Notes: {purchase.notes}</p>}
+                      </article>
+                    )) : <p>No supplier purchase is recorded for this product. Source information is only available when entered in the supplier ledger.</p>}
+              </section>
+            </div>
           </section>
         </div>
       )}

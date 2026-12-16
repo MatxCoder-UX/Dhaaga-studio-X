@@ -53,6 +53,13 @@ const serializePurchase = (purchase) => ({
 export const getSupplierPurchases = async (req, res, next) => {
   try {
     const filter = req.user.role === 'admin' ? {} : { seller: req.user._id };
+    const productId = req.query?.productId;
+    if (productId !== undefined) {
+      if (typeof productId !== 'string' || !mongoose.isValidObjectId(productId)) {
+        return res.status(400).json({ message: 'Invalid product ID.' });
+      }
+      filter['items.product'] = productId;
+    }
     const purchases = await SupplierPurchase.find(filter)
       .sort({ purchasedAt: -1, createdAt: -1 })
       .populate('items.product', 'name slug')

@@ -62,6 +62,58 @@ test('seller purchase history is scoped to the authenticated seller', async () =
   }
 });
 
+test('admin supplier purchases can be filtered by product', async () => {
+  const productId = new mongoose.Types.ObjectId();
+  const originalFind = SupplierPurchase.find;
+  let receivedFilter;
+  SupplierPurchase.find = (filter) => {
+    receivedFilter = filter;
+    return {
+      sort() { return this; },
+      populate() { return this; },
+      async lean() { return []; },
+    };
+  };
+
+  try {
+    const response = makeResponse();
+    await getSupplierPurchases({
+      user: { role: 'admin' },
+      query: { productId: productId.toString() },
+    }, response, (error) => {
+      throw error;
+    });
+    assert.deepEqual(receivedFilter, { 'items.product': productId.toString() });
+    assert.deepEqual(response.body, []);
+  } finally {
+    SupplierPurchase.find = originalFind;
+  }
+});
+
+test('supplier purchase product filter rejects invalid IDs', async () => {
+  const originalFind = SupplierPurchase.find;
+  let findCalled = false;
+  SupplierPurchase.find = () => {
+    findCalled = true;
+    throw new Error('Supplier purchases should not be queried for an invalid product ID.');
+  };
+
+  try {
+    const response = makeResponse();
+    await getSupplierPurchases({
+      user: { role: 'admin' },
+      query: { productId: 'not-an-object-id' },
+    }, response, (error) => {
+      throw error;
+    });
+    assert.equal(response.statusCode, 400);
+    assert.deepEqual(response.body, { message: 'Invalid product ID.' });
+    assert.equal(findCalled, false);
+  } finally {
+    SupplierPurchase.find = originalFind;
+  }
+});
+
 test('seller stock purchases cannot reference products owned by another account', async () => {
   const sellerId = new mongoose.Types.ObjectId();
   const productId = new mongoose.Types.ObjectId();
