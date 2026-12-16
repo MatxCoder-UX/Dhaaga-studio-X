@@ -108,6 +108,8 @@ export const generateStructuredResponse = async ({
         contents: input,
         config: {
           systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: schema,
           maxOutputTokens: generationConfig.max_output_tokens,
         },
       });
@@ -202,7 +204,11 @@ export const generateStreamingResponse = async ({
       const response = await client.models.generateContent({
         model: GEMINI_FALLBACK_MODEL,
         contents: `${systemInstruction}\n\nInput: ${input}\n\nReturn JSON only.`,
-        config: { maxOutputTokens: generationConfig.max_output_tokens },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: schema,
+          maxOutputTokens: generationConfig.max_output_tokens,
+        },
       });
       const text = response.text?.trim();
       if (!text) throw new GeminiResponseError('Gemini returned an empty response.');
