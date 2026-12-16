@@ -722,6 +722,14 @@ export const getAdminCopilotBriefingSummary = async (_req, res, next) => {
   }
 };
 
+export const getAiRuntimeStatus = async (_req, res) => {
+  return res.status(200).json({
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    primaryModel: 'gemini-4-neon',
+    fallbackModel: 'gemini-3.5-flash-lite',
+  });
+};
+
 const recordAgentAction = (adminId, actionType, description, entityType, entityId, before, after) => AgentActivityLog.create({
   admin: adminId,
   actionType,

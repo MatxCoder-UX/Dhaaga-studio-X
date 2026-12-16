@@ -6,6 +6,7 @@ import {
   getAdminCopilotContext,
   getAdminPendingSellerProducts,
   generateAdminSpeech,
+  getAiRuntimeStatus,
   getAdminSellerAccounts,
   updateAdminSellerApproval,
   updateAdminSellerProductApproval,
@@ -52,6 +53,7 @@ const adminSpeechLimit = createRequestRateLimit({
 
 router.post('/chat', optionalAuth, customerAgentLimit, chatWithAgent);
 router.post('/chat/stream', optionalAuth, customerAgentLimit, chatWithAgentStream);
+router.get('/status', getAiRuntimeStatus);
 router.post('/seller/product-copy', requireAuth, requireSeller, sellerAgentLimit, generateSellerProductCopy);
 router.post('/seller/product-check', requireAuth, requireSeller, sellerAgentLimit, checkSellerProduct);
 router.post('/admin/briefing', requireAuth, requireAdmin, adminAgentLimit, getAdminAiBriefing);
