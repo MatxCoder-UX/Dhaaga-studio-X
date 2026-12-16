@@ -656,10 +656,11 @@
   .alpha-agent {
     right: 12px;
     bottom: max(12px, env(safe-area-inset-bottom));
+    width: min(390px, calc(100vw - 40px));
   }
 
   .alpha-agent-panel {
-    width: calc(100vw - 16px);
+    width: 100%;
     height: min(68dvh, calc(100dvh - 96px));
     min-height: min(310px, calc(100dvh - 96px));
     margin-bottom: 8px;
