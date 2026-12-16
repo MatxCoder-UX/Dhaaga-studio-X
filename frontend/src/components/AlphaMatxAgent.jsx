@@ -4,7 +4,9 @@ import {
   Bot,
   Check,
   ChevronDown,
+  LoaderCircle,
   Mic,
+  PackageCheck,
   Send,
   ShoppingBag,
   Sparkles,
@@ -15,6 +17,7 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom'
 import useAuth from '../context/useAuth'
 import { useCart } from '../context/useCart'
+import ImageCropUploader from './ImageCropUploader'
 import { apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
 
 const speechLanguages = [
@@ -30,6 +33,8 @@ const speechLanguages = [
   { value: 'fr-FR', label: 'French' },
   { value: 'zh-CN', label: 'Chinese' },
   { value: 'es-ES', label: 'Spanish' },
+  { value: 'de-DE', label: 'German' },
+  { value: 'ja-JP', label: 'Japanese' },
 ]
 
 const adminSections = {
@@ -50,6 +55,35 @@ const readCurrentProductSlug = (pathname) => (
   pathname.match(/^\/products\/([^/]+)$/)?.[1] || ''
 )
 
+const formatRequestTime = (value) => value
+  ? new Intl.DateTimeFormat('en-PK', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Asia/Karachi',
+  }).format(new Date(value))
+  : 'Time unavailable'
+
+const isAffirmativeConfirmation = (value) => /^(?:ok(?:ay)?|yes|y|confirm|submit|go ahead|haan|han|theek hai|kar dein|kar do|ہاں|جی ہاں|ٹھیک ہے|منظور|تصدیق|جمع کرو)[.! ]*$/i
+  .test(value.trim())
+
+const isExplicitApproval = (value) => {
+  if (/\b(?:don't|dont|do not|not|never|cancel|reject|no)\b|(?:نہ|مت|نہیں|لا)\s*(?:کریں|کرو)?/i.test(value)) return false
+  return /\b(?:approve|publish|manzoor|approve kar do|approve kr do|kar dein)\b/i.test(value)
+    || /(?:منظور|اپروو|منظور کریں|منظور کرو)/.test(value)
+}
+
+const getSpeechLocale = (text, selectedLanguage) => {
+  if (selectedLanguage !== 'auto') return selectedLanguage
+  if (/[\u0A00-\u0A7F]/.test(text)) return 'pa-IN'
+  if (/[\u0900-\u097F]/.test(text)) return 'hi-IN'
+  if (/[\u0980-\u09FF]/.test(text)) return 'bn-BD'
+  if (/[\u4E00-\u9FFF]/.test(text)) return 'zh-CN'
+  if (/[\u0600-\u06FF]/.test(text)) {
+    return /[ٹڈڑںھۂے]/.test(text) ? 'ur-PK' : 'ar-SA'
+  }
+  return navigator.language || 'en-US'
+}
+
 const AlphaMatxAgent = () => {
   const { user } = useAuth()
   return <AlphaMatxAgentPanel key={`${user?._id || 'guest'}-${user?.role || ''}-${user?.accountType || ''}`} user={user} />
@@ -67,9 +101,15 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const [speechLanguage, setSpeechLanguage] = useState('auto')
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [voiceMessage, setVoiceMessage] = useState('')
+  const [listening, setListening] = useState(false)
+  const [pendingSellerDraft, setPendingSellerDraft] = useState(null)
+  const [adminUnreadCount, setAdminUnreadCount] = useState(0)
   const listRef = useRef(null)
   const inputRef = useRef(null)
   const speechRecognitionRef = useRef(null)
+  const sendMessageRef = useRef(null)
+  const speakRef = useRef(null)
+  const seenAdminRequestIdsRef = useRef(new Set())
   const isAdmin = user?.role === 'admin'
   const isSeller = user?.role === 'user' && user?.accountType === 'seller'
   const audience = isAdmin ? 'Administrator' : isSeller ? 'Seller' : 'Shopping assistant'
@@ -78,18 +118,87 @@ const AlphaMatxAgentPanel = ({ user }) => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
   }, [messages, busy, open])
 
+  const speak = (text) => {
+    if (!voiceEnabled || !('speechSynthesis' in window)) return
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    const language = getSpeechLocale(text, speechLanguage)
+    utterance.lang = language
+    const languagePrefix = language.split('-')[0].toLowerCase()
+    const voices = window.speechSynthesis.getVoices()
+    const matchingVoices = voices.filter((voice) => (
+      voice.lang.toLowerCase().startsWith(languagePrefix)
+      && !/\bjarvis\b/i.test(voice.name)
+    ))
+    const voice = matchingVoices.find((candidate) => /natural|online|google|microsoft/i.test(candidate.name))
+      || matchingVoices[0]
+    if (voice) utterance.voice = voice
+    window.speechSynthesis.speak(utterance)
+  }
+  useEffect(() => {
+    speakRef.current = speak
+  })
+
   useEffect(() => () => {
     speechRecognitionRef.current?.stop()
     window.speechSynthesis?.cancel()
   }, [])
 
-  const speak = (text) => {
-    if (!isAdmin || !voiceEnabled || !('speechSynthesis' in window)) return
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(text)
-    if (speechLanguage !== 'auto') utterance.lang = speechLanguage
-    window.speechSynthesis.speak(utterance)
-  }
+  useEffect(() => {
+    if (!isAdmin) {
+      seenAdminRequestIdsRef.current = new Set()
+      return undefined
+    }
+
+    let active = true
+    let initialized = false
+    const refreshRequests = async () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const data = await apiRequest('/ai/admin/pending-products', { auth: true })
+        if (!active) return
+        const products = data.products || []
+        const knownIds = seenAdminRequestIdsRef.current
+        const newRequests = initialized
+          ? products.filter((product) => !knownIds.has(product._id))
+          : []
+        seenAdminRequestIdsRef.current = new Set(products.map((product) => product._id))
+        if (!initialized && products.length) {
+          setMessages((current) => [...current, {
+            id: `${Date.now()}-pending-initial`,
+            role: 'assistant',
+            content: `${products.length} seller product ${products.length === 1 ? 'request is' : 'requests are'} waiting for review. Ask me to check the requests.`,
+            pendingRequests: products,
+          }])
+          setAdminUnreadCount(products.length)
+        } else if (newRequests.length) {
+          const notice = newRequests.length === 1
+            ? `A new seller request arrived: ${newRequests[0].name}.`
+            : `${newRequests.length} new seller product requests arrived.`
+          setMessages((current) => [...current, {
+            id: `${Date.now()}-pending-new`,
+            role: 'assistant',
+            content: `${notice} Ask me to check the requests.`,
+            pendingRequests: newRequests,
+          }])
+          setAdminUnreadCount((count) => count + newRequests.length)
+          speakRef.current?.(notice)
+        }
+        initialized = true
+      } catch (requestError) {
+        if (active) setError(requestError.message)
+      }
+    }
+
+    refreshRequests()
+    const timer = window.setInterval(refreshRequests, 30000)
+    document.addEventListener('visibilitychange', refreshRequests)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshRequests)
+    }
+  }, [isAdmin])
 
   const executeAction = async (action, products = []) => {
     if (!action || action.type === 'none') return
@@ -136,13 +245,73 @@ const AlphaMatxAgentPanel = ({ user }) => {
         setError(requestError.message)
       }
     }
+    if (action.type === 'seller_product_draft' && isSeller) {
+      setPendingSellerDraft({
+        ...action.productDraft,
+        departments: action.departments || [],
+      })
+      return
+    }
+    if (action.type === 'approve_seller_product' && isAdmin) {
+      const { product } = action
+      const data = await apiRequest(`/products/admin/${encodeURIComponent(product._id)}/approval`, {
+        method: 'PATCH',
+        auth: true,
+        body: { status: 'approved' },
+      })
+      seenAdminRequestIdsRef.current.delete(product._id)
+      window.dispatchEvent(new CustomEvent('alpha-matx-product-updated'))
+      setMessages((current) => [...current, {
+        id: `${Date.now()}-approval`,
+        role: 'assistant',
+        content: data.message,
+      }])
+      return data
+    }
   }
 
-  const confirmCouponCreation = async (action) => {
+  const submitSellerProductDraft = async (draft) => {
+    const department = draft.departments?.find(({ slug }) => slug === draft.department)
+    const isComplete = draft.name.trim()
+      && draft.description.trim()
+      && department?.subcategories.some(({ name }) => name === draft.category)
+      && Number.isFinite(Number(draft.price))
+      && Number(draft.price) > 0
+      && Number.isInteger(Number(draft.stock))
+      && Number(draft.stock) >= 0
+      && draft.imageUrl
+    if (!isComplete) {
+      setError('Complete the product name, description, category, price, stock, and real product photo before confirming.')
+      return null
+    }
+
+    const { departments: _departments, ...productDraft } = draft
+    const data = await apiRequest('/products/seller', {
+      method: 'POST',
+      auth: true,
+      body: {
+        ...productDraft,
+        price: Number(productDraft.price),
+        stock: Number(productDraft.stock),
+      },
+    })
+    setPendingSellerDraft(null)
+    setError('')
+    setMessages((current) => [...current, {
+      id: `${Date.now()}-seller-product`,
+      role: 'assistant',
+      content: data.message,
+    }])
+    window.dispatchEvent(new CustomEvent('alpha-matx-product-updated'))
+    return data
+  }
+
+  const confirmAction = async (action) => {
     setBusy(true)
     setError('')
     try {
-      await executeAction(action)
+      const result = await executeAction(action)
+      if (result?.message) speak(result.message)
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -150,12 +319,13 @@ const AlphaMatxAgentPanel = ({ user }) => {
     }
   }
 
-  const sendMessage = async (event) => {
+  const sendMessage = async (event, voiceTranscript) => {
     event?.preventDefault()
-    const content = message.trim()
+    const content = (voiceTranscript || message).trim()
     if (!content || busy) return
     setMessage('')
     setError('')
+    setVoiceMessage('')
     const history = messages
       .filter((entry) => entry.role === 'user' || entry.role === 'assistant')
       .slice(-8)
@@ -164,6 +334,11 @@ const AlphaMatxAgentPanel = ({ user }) => {
     setMessages(nextMessages)
     setBusy(true)
     try {
+      if (isSeller && pendingSellerDraft && isAffirmativeConfirmation(content)) {
+        const result = await submitSellerProductDraft(pendingSellerDraft)
+        if (result) speak(result.message)
+        return
+      }
       const data = await apiRequest('/ai/chat', {
         method: 'POST',
         auth: true,
@@ -171,19 +346,26 @@ const AlphaMatxAgentPanel = ({ user }) => {
           message: content,
           history,
           currentProductSlug: readCurrentProductSlug(location.pathname),
+          ...(isSeller && pendingSellerDraft ? { pendingProductDraft: pendingSellerDraft } : {}),
         },
       })
+      const approveImmediately = data.action?.type === 'approve_seller_product' && isExplicitApproval(content)
       const assistantMessage = {
         id: `${Date.now()}-assistant`,
         role: 'assistant',
         content: data.reply,
         products: data.products || [],
         relatedProducts: data.relatedProducts || [],
-        action: data.action,
+        action: approveImmediately ? { type: 'none' } : data.action,
         recommendedSize: data.recommendedSize || '',
+        pendingRequests: data.pendingRequests || [],
       }
       setMessages((current) => [...current, assistantMessage])
-      await executeAction(data.action, data.products || [])
+      if (data.action?.type === 'approve_seller_product' && !approveImmediately) {
+        setError('For safety, say “approve” with the product name or use the confirmation button.')
+      } else {
+        await executeAction(data.action, data.products || [])
+      }
       speak(data.reply)
     } catch (requestError) {
       setError(requestError.message)
@@ -192,6 +374,9 @@ const AlphaMatxAgentPanel = ({ user }) => {
       inputRef.current?.focus()
     }
   }
+  useEffect(() => {
+    sendMessageRef.current = sendMessage
+  })
 
   const addVariantProduct = async (assistantMessage, size, color) => {
     const action = assistantMessage.action
@@ -211,6 +396,12 @@ const AlphaMatxAgentPanel = ({ user }) => {
   }
 
   const startListening = () => {
+    if (listening) {
+      speechRecognitionRef.current?.stop()
+      setListening(false)
+      setVoiceMessage('Voice capture stopped.')
+      return
+    }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Recognition) {
       setVoiceMessage('Voice recognition is not available in this browser.')
@@ -222,9 +413,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
     recognition.interimResults = false
     recognition.maxAlternatives = 1
     recognition.onresult = (event) => {
-      setMessage(event.results[0][0].transcript)
-      setVoiceMessage('Transcript ready. Review it, then send.')
-      inputRef.current?.focus()
+      const transcript = event.results[0][0].transcript.trim()
+      setMessage(transcript)
+      setVoiceMessage('Voice message received. Sending…')
+      sendMessageRef.current?.(null, transcript)
     }
     recognition.onerror = (event) => {
       const errorMessages = {
@@ -236,13 +428,18 @@ const AlphaMatxAgentPanel = ({ user }) => {
       }
       setVoiceMessage(errorMessages[event.error] || 'Voice input could not be captured. Check microphone permission and try again.')
     }
-    recognition.onend = () => { speechRecognitionRef.current = null }
+    recognition.onend = () => {
+      speechRecognitionRef.current = null
+      setListening(false)
+    }
     speechRecognitionRef.current = recognition
     setVoiceMessage('Listening…')
+    setListening(true)
     try {
       recognition.start()
     } catch {
       speechRecognitionRef.current = null
+      setListening(false)
       setVoiceMessage('Voice recognition could not start. Check microphone permission and try again.')
     }
   }
@@ -280,13 +477,9 @@ const AlphaMatxAgentPanel = ({ user }) => {
             <button type="button" className="alpha-agent-close" onClick={() => setOpen(false)} aria-label="Close assistant"><X size={18} /></button>
           </header>
           <div className="alpha-agent-toolbar">
-            {isAdmin ? (
-              <>
-                <label><span>Voice language</span><select value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)}>{speechLanguages.map(({ value, label }) => <option value={value} key={value}>{label}</option>)}</select></label>
-                <button type="button" className={`alpha-voice-toggle${voiceEnabled ? ' selected' : ''}`} onClick={() => setVoiceEnabled((enabled) => !enabled)} aria-pressed={voiceEnabled}><Volume2 size={14} /> Voice {voiceEnabled ? 'on' : 'off'}</button>
-                <button type="button" className="alpha-briefing-button" disabled={busy} onClick={getBriefing}><Sunrise size={14} /> Morning briefing</button>
-              </>
-            ) : <p><Sparkles size={14} /> Ask anything or find a product</p>}
+            <label><span>Language</span><select value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)}>{speechLanguages.map(({ value, label }) => <option value={value} key={value}>{label}</option>)}</select></label>
+            <button type="button" className={`alpha-voice-toggle${voiceEnabled ? ' selected' : ''}`} onClick={() => setVoiceEnabled((enabled) => !enabled)} aria-pressed={voiceEnabled}><Volume2 size={14} /> Voice {voiceEnabled ? 'on' : 'off'}</button>
+            {isAdmin && <button type="button" className="alpha-briefing-button" disabled={busy} onClick={getBriefing}><Sunrise size={14} /> Briefing</button>}
           </div>
           <div className="alpha-agent-messages" ref={listRef} aria-live="polite">
             {!messages.length && (
@@ -322,33 +515,128 @@ const AlphaMatxAgentPanel = ({ user }) => {
                   <VariantPicker action={entry.action} onAdd={(size, color) => addVariantProduct(entry, size, color)} />
                 )}
                 {entry.action?.type === 'coupon_draft' && isAdmin && (
-                  <button type="button" className="alpha-agent-coupon" disabled={busy} onClick={() => confirmCouponCreation(entry.action)}>
+                  <button type="button" className="alpha-agent-coupon" disabled={busy} onClick={() => confirmAction(entry.action)}>
                   <Check size={14} /> Create all-products {entry.action.code} · {entry.action.discountPercent}% coupon
+                  </button>
+                )}
+                {entry.pendingRequests?.length > 0 && isAdmin && (
+                  <div className="alpha-agent-pending-list">
+                    {entry.pendingRequests.map((product) => (
+                      <article className="alpha-agent-pending-item" key={product._id}>
+                        {product.imageUrl && <img src={resolveMediaUrl(product.imageUrl)} alt="" />}
+                        <div>
+                          <strong>{product.name}</strong>
+                          <small>{product.seller?.name || 'Seller'}{product.seller?.email ? ` · ${product.seller.email}` : ''}</small>
+                          <small>{product.category} · {formatPrice(product.price, 'PKR')} · stock {product.stock} · {formatRequestTime(product.submittedAt)}</small>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => confirmAction({ type: 'approve_seller_product', product })}
+                        >
+                          <Check size={13} /> Approve
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                )}
+                {entry.action?.type === 'approve_seller_product' && isAdmin && (
+                  <button type="button" className="alpha-agent-approve" disabled={busy} onClick={() => confirmAction(entry.action)}>
+                    <Check size={14} /> Confirm approval · {entry.action.product.name}
                   </button>
                 )}
               </article>
             ))}
+            {pendingSellerDraft && isSeller && (
+              <SellerProductDraft
+                draft={pendingSellerDraft}
+                disabled={busy}
+                onChange={(key, value) => setPendingSellerDraft((current) => ({ ...current, [key]: value }))}
+                onSubmit={async () => {
+                  setBusy(true)
+                  setError('')
+                  try {
+                    const result = await submitSellerProductDraft(pendingSellerDraft)
+                    if (result) speak(result.message)
+                  } catch (requestError) {
+                    setError(requestError.message)
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              />
+            )}
             {busy && <div className="alpha-agent-thinking"><span /><span /><span /> Thinking…</div>}
             {error && <p className="alpha-agent-error" role="alert">{error}</p>}
           </div>
-          {isAdmin && (
-            <button type="button" className="alpha-agent-mic" onClick={startListening}>
-              <Mic size={15} /> Speak to Jarvis
-            </button>
-          )}
           {voiceMessage && <p className="alpha-agent-voice-status" role="status">{voiceMessage}</p>}
           <form className="alpha-agent-compose" onSubmit={sendMessage}>
             <label className="sr-only" htmlFor="alpha-agent-message">Message Alpha_MATX Agent</label>
             <input id="alpha-agent-message" ref={inputRef} value={message} onChange={(event) => setMessage(event.target.value)} maxLength={1200} placeholder="Write a message…" disabled={busy} />
+            <button type="button" className={`alpha-agent-mic${listening ? ' is-listening' : ''}`} onClick={startListening} disabled={busy} aria-label={listening ? 'Stop voice input' : 'Speak to Alpha_MATX Agent'} title={listening ? 'Stop listening' : 'Speak to Alpha_MATX Agent'}>
+              <Mic size={17} />
+            </button>
             <button type="submit" disabled={!message.trim() || busy} aria-label="Send message"><Send size={17} /></button>
           </form>
-          <small className="alpha-agent-disclaimer">AI can make mistakes. Check product details before ordering.</small>
+          <small className="alpha-agent-disclaimer">{isSeller ? 'Review listing details before submitting for approval.' : 'AI can make mistakes. Check important information.'}</small>
         </section>
       )}
-      <button type="button" className="alpha-agent-launcher" onClick={() => setOpen((current) => !current)} aria-expanded={open} aria-label={open ? 'Close Alpha_MATX Agent' : 'Open Alpha_MATX Agent'}>
-        {open ? <ChevronDown size={20} /> : <><Sparkles size={18} /><span>Alpha_MATX</span></>}
+      <button type="button" className="alpha-agent-launcher" onClick={() => { setOpen((current) => !current); setAdminUnreadCount(0) }} aria-expanded={open} aria-label={open ? 'Close Alpha_MATX Agent' : 'Open Alpha_MATX Agent'}>
+        {open ? <ChevronDown size={22} /> : <Sparkles size={23} />}
+        {adminUnreadCount > 0 && <span className="alpha-agent-launcher-badge">{adminUnreadCount > 9 ? '9+' : adminUnreadCount}</span>}
       </button>
     </div>
+  )
+}
+
+const SellerProductDraft = ({ draft, disabled, onChange, onSubmit }) => {
+  const department = draft.departments?.find(({ slug }) => slug === draft.department)
+  const complete = draft.name.trim()
+    && draft.description.trim()
+    && department?.subcategories.some(({ name }) => name === draft.category)
+    && Number(draft.price) > 0
+    && Number.isInteger(Number(draft.stock))
+    && Number(draft.stock) >= 0
+    && draft.imageUrl
+
+  return (
+    <section className="alpha-agent-seller-draft" aria-label="Review seller product draft">
+      <header><PackageCheck size={17} /><div><strong>Product draft</strong><small>Check the details; approval is still required.</small></div></header>
+      <label>Product name<input value={draft.name} onChange={(event) => onChange('name', event.target.value)} maxLength={140} disabled={disabled} /></label>
+      <div className="alpha-agent-draft-grid">
+        <label>Department<select value={draft.department} onChange={(event) => { onChange('department', event.target.value); onChange('category', '') }} disabled={disabled}>
+          <option value="">Choose department</option>
+          {(draft.departments || []).map((item) => <option value={item.slug} key={item.slug}>{item.name}</option>)}
+        </select></label>
+        <label>Subcategory<select value={draft.category} onChange={(event) => onChange('category', event.target.value)} disabled={disabled || !department}>
+          <option value="">Choose category</option>
+          {(department?.subcategories || []).map((item) => <option value={item.name} key={item.slug}>{item.name}</option>)}
+        </select></label>
+      </div>
+      <div className="alpha-agent-draft-grid">
+        <label>Price (PKR)<input type="number" min="0.01" step="0.01" value={draft.price} onChange={(event) => onChange('price', event.target.value)} disabled={disabled} /></label>
+        <label>Stock<input type="number" min="0" step="1" value={draft.stock} onChange={(event) => onChange('stock', event.target.value)} disabled={disabled} /></label>
+      </div>
+      <label>Description<textarea value={draft.description} onChange={(event) => onChange('description', event.target.value)} rows={3} maxLength={3000} disabled={disabled} /></label>
+      <ImageCropUploader
+        value={draft.imageUrl}
+        onChange={(imageUrl) => onChange('imageUrl', imageUrl)}
+        uploadPath="/products/seller/image"
+        label="Product photo"
+        required
+      />
+      <details className="alpha-agent-draft-extra">
+        <summary>More listing details</summary>
+        <label>Brand<input value={draft.brand} onChange={(event) => onChange('brand', event.target.value)} maxLength={80} disabled={disabled} /></label>
+        <label>Material<input value={draft.material} onChange={(event) => onChange('material', event.target.value)} maxLength={160} disabled={disabled} /></label>
+        <label>Sizes<input value={(draft.sizes || []).join(', ')} onChange={(event) => onChange('sizes', event.target.value.split(',').map((size) => size.trim()).filter(Boolean))} disabled={disabled} /></label>
+      </details>
+      <button type="button" className="alpha-agent-submit-draft" disabled={disabled || !complete} onClick={onSubmit}>
+        {disabled ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />}
+        Submit for approval
+      </button>
+      {!complete && <small className="alpha-agent-draft-hint">Fill in the required details and upload a real product photo before submitting.</small>}
+    </section>
   )
 }
 

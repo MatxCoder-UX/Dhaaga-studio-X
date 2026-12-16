@@ -152,6 +152,12 @@ const SellerDashboard = () => {
     return () => window.clearInterval(timer)
   }, [loadDashboard])
 
+  useEffect(() => {
+    const refreshProducts = () => loadDashboard().catch((requestError) => setError(requestError.message))
+    window.addEventListener('alpha-matx-product-updated', refreshProducts)
+    return () => window.removeEventListener('alpha-matx-product-updated', refreshProducts)
+  }, [loadDashboard])
+
   const currentDepartment = useMemo(
     () => departments.find(({ slug }) => slug === form.department),
     [departments, form.department],

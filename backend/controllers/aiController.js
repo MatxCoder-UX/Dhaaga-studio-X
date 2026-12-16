@@ -1,6 +1,44 @@
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import { generateStructuredResponse } from '../services/geminiService.js';
+import { getApprovedProductDepartments } from '../services/productCategories.js';
+
+const productDraftSchema = {
+  type: 'object',
+  properties: {
+    name: { type: 'string' },
+    description: { type: 'string' },
+    department: { type: 'string' },
+    category: { type: 'string' },
+    brand: { type: 'string' },
+    material: { type: 'string' },
+    dimensions: { type: 'string' },
+    careInstructions: { type: 'string' },
+    price: { type: 'string' },
+    stock: { type: 'string' },
+    sizes: { type: 'array', items: { type: 'string' }, maxItems: 20 },
+    features: { type: 'array', items: { type: 'string' }, maxItems: 12 },
+    uses: { type: 'array', items: { type: 'string' }, maxItems: 12 },
+    tags: { type: 'array', items: { type: 'string' }, maxItems: 12 },
+  },
+  required: [
+    'name',
+    'description',
+    'department',
+    'category',
+    'brand',
+    'material',
+    'dimensions',
+    'careInstructions',
+    'price',
+    'stock',
+    'sizes',
+    'features',
+    'uses',
+    'tags',
+  ],
+  additionalProperties: false,
+};
 
 const chatSchema = {
   type: 'object',
@@ -17,6 +55,9 @@ const chatSchema = {
         'seller_preflight',
         'admin_navigation',
         'admin_coupon_draft',
+        'seller_product_draft',
+        'admin_review_requests',
+        'admin_approve_product',
       ],
     },
     searchQuery: { type: 'string' },
@@ -28,6 +69,7 @@ const chatSchema = {
     couponCode: { type: 'string' },
     discountPercent: { type: 'integer', minimum: 1, maximum: 100 },
     recommendedSize: { type: 'string' },
+    productDraft: productDraftSchema,
   },
   required: ['reply', 'intent'],
   additionalProperties: false,
@@ -74,6 +116,8 @@ const multilingualInstructions = [
   'Use only the supplied product context for product claims. Never claim that an item is in stock or approved unless server results establish it.',
   'Return a concise reply and a structured intent. searchQuery may use normalized search terms; it is not shown directly to the user.',
   'Do not execute actions. Return a proposed, explicitly requested action for the trusted server and UI to validate.',
+  'When a seller asks to create or list a product, return seller_product_draft with a complete draft based only on facts they supplied. Use only a matching department and subcategory from productCategories. Never invent price, stock, image URLs, materials, or product claims; leave unknown price and stock empty and ask for them. The seller must review and explicitly confirm before anything is submitted.',
+  'When an administrator asks to check seller product requests, return admin_review_requests and use only pendingSellerRequests supplied in the input. When the administrator clearly asks to approve a specific pending listing, return admin_approve_product and copy its exact product name into productName. Never approve a request without an explicit approval instruction.',
 ].join(' ');
 
 const adminSections = new Set([
@@ -180,7 +224,74 @@ const publicProductContext = (product) => product ? {
   department: product.department,
 } : null;
 
-const safeAction = (data, products, currentProduct, role) => {
+const safeSellerProductDraft = (draft, departments) => {
+  const departmentName = cleanString(draft?.department, 80).toLowerCase();
+  const department = departments.find((item) => (
+    item.slug.toLowerCase() === departmentName || item.name.toLowerCase() === departmentName
+  ));
+  const categoryName = cleanString(draft?.category, 100).toLowerCase();
+  const category = department?.subcategories.find((item) => item.name.toLowerCase() === categoryName);
+  const cleanList = (value, limit, length) => Array.isArray(value)
+    ? value.filter((item) => typeof item === 'string').map((item) => item.trim().slice(0, length)).filter(Boolean).slice(0, limit)
+    : [];
+  const numericText = (value, { integer = false, positive = false } = {}) => {
+    const number = typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() ? Number(value.trim()) : NaN;
+    if (!Number.isFinite(number) || integer && !Number.isInteger(number)) return '';
+    if (positive ? number <= 0 : number < 0) return '';
+    return String(number);
+  };
+
+  return {
+    name: cleanString(draft?.name, 140),
+    description: cleanString(draft?.description, 3000),
+    department: department?.slug || '',
+    category: category?.name || '',
+    brand: cleanString(draft?.brand, 80),
+    material: cleanString(draft?.material, 160),
+    dimensions: cleanString(draft?.dimensions, 160),
+    careInstructions: cleanString(draft?.careInstructions, 500),
+    price: numericText(draft?.price, { positive: true }),
+    stock: numericText(draft?.stock, { integer: true }),
+    sizes: cleanList(draft?.sizes, 20, 32),
+    features: cleanList(draft?.features, 12, 160),
+    uses: cleanList(draft?.uses, 12, 160),
+    tags: cleanList(draft?.tags, 12, 32),
+    imageUrl: '',
+    images: [],
+    colors: [],
+    compareAtPrice: 0,
+    isFeatured: false,
+    isHotSale: false,
+    saleDiscountPercent: 0,
+    saleStartsAt: '',
+    saleEndsAt: '',
+  };
+};
+
+const findPendingSellerProducts = async () => {
+  const products = await Product.find({ seller: { $ne: null }, approvalStatus: 'pending' })
+    .populate('seller', 'name email')
+    .select('name slug imageUrl price category department stock submittedAt seller')
+    .sort({ submittedAt: -1, createdAt: -1 })
+    .limit(20)
+    .lean();
+  return products.map((product) => ({
+    _id: String(product._id),
+    name: product.name,
+    slug: product.slug,
+    imageUrl: product.imageUrl,
+    price: product.price,
+    category: product.category,
+    department: product.department,
+    stock: product.stock,
+    submittedAt: product.submittedAt,
+    seller: product.seller ? { name: product.seller.name, email: product.seller.email } : null,
+  }));
+};
+
+export const safeAction = (data, products, currentProduct, role, departments = [], pendingRequests = []) => {
   if (role === 'customer' && data.intent === 'product_search') {
     return { type: 'search_products', query: cleanString(data.searchQuery, 120) };
   }
@@ -231,7 +342,46 @@ const safeAction = (data, products, currentProduct, role) => {
     }
   }
 
+  if (role === 'seller' && data.intent === 'seller_product_draft') {
+    return {
+      type: 'seller_product_draft',
+      productDraft: safeSellerProductDraft(data.productDraft, departments),
+      departments: departments.map(({ slug, name, subcategories }) => ({
+        slug,
+        name,
+        subcategories: subcategories.map(({ slug: categorySlug, name: categoryName }) => ({
+          slug: categorySlug,
+          name: categoryName,
+        })),
+      })),
+    };
+  }
+
+  if (role === 'administrator' && data.intent === 'admin_review_requests') {
+    return { type: 'show_pending_requests' };
+  }
+
+  if (role === 'administrator' && data.intent === 'admin_approve_product') {
+    const requestedName = cleanString(data.productName, 140).toLowerCase();
+    const matches = pendingRequests.filter((product) => product.name.toLowerCase() === requestedName);
+    if (matches.length === 1) {
+      return {
+        type: 'approve_seller_product',
+        product: matches[0],
+      };
+    }
+  }
+
   return { type: 'none' };
+};
+
+export const getAdminPendingSellerProducts = async (_req, res, next) => {
+  try {
+    const products = await findPendingSellerProducts();
+    return res.status(200).json({ products });
+  } catch (error) {
+    return next(error);
+  }
 };
 
 export const chatWithAgent = async (req, res) => {
@@ -260,8 +410,26 @@ export const chatWithAgent = async (req, res) => {
     })),
     message,
   };
+  let productCategories = [];
+  let pendingRequests = [];
   if (role === 'seller') {
     input.sellerSummary = await getSellerAssistantSummary(req.user._id);
+    productCategories = await getApprovedProductDepartments();
+    input.productCategories = productCategories.map(({ slug, name, subcategories }) => ({
+      slug,
+      name,
+      subcategories: subcategories.map(({ slug: categorySlug, name: categoryName }) => ({
+        slug: categorySlug,
+        name: categoryName,
+      })),
+    }));
+    const draft = req.body?.pendingProductDraft;
+    if (draft && typeof draft === 'object' && !Array.isArray(draft)) {
+      input.pendingProductDraft = safeSellerProductDraft(draft, productCategories);
+    }
+  } else if (role === 'administrator') {
+    pendingRequests = await findPendingSellerProducts();
+    input.pendingSellerRequests = pendingRequests;
   }
   let currentProduct = null;
   const currentProductSlug = cleanString(req.body?.currentProductSlug, 140);
@@ -285,6 +453,7 @@ export const chatWithAgent = async (req, res) => {
     const products = role === 'customer' && (data.intent === 'product_search' || data.intent === 'add_to_cart')
       ? await findApprovedProducts(data.searchQuery || message)
       : [];
+    const action = safeAction(data, products, currentProduct, role, productCategories, pendingRequests);
     const relatedProducts = currentProduct
       ? await Product.find({
         _id: { $ne: currentProduct._id },
@@ -299,10 +468,14 @@ export const chatWithAgent = async (req, res) => {
     return res.status(200).json({
       reply: cleanString(data.reply, 2000),
       intent: data.intent,
-      action: safeAction(data, products, currentProduct, role),
+      action,
       products,
       relatedProducts,
       recommendedSize: cleanString(data.recommendedSize, 32),
+      pendingRequests: role === 'administrator'
+        && ['admin_review_requests', 'admin_approve_product'].includes(data.intent)
+        ? pendingRequests
+        : [],
     });
   } catch (error) {
     return responseError(res, error);

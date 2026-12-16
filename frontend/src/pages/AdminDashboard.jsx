@@ -568,6 +568,11 @@ const AdminDashboard = () => {
     return () => window.clearInterval(refreshTimer)
   }, [])
 
+  useEffect(() => {
+    window.addEventListener('alpha-matx-product-updated', loadDashboard)
+    return () => window.removeEventListener('alpha-matx-product-updated', loadDashboard)
+  }, [loadDashboard])
+
   const lowStockProducts = products.filter((product) => (
     product.isActive
     && !['pending', 'rejected'].includes(product.approvalStatus)

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   chatWithAgent,
   checkSellerProduct,
+  getAdminPendingSellerProducts,
   generateSellerProductCopy,
   getAdminAiBriefing,
 } from '../controllers/aiController.js';
@@ -24,10 +25,16 @@ const adminAgentLimit = createRequestRateLimit({
   limit: 20,
   windowMs: 10 * 60 * 1000,
 });
+const adminPendingRequestsLimit = createRequestRateLimit({
+  keyScope: 'alpha-matx-admin-pending-requests',
+  limit: 25,
+  windowMs: 10 * 60 * 1000,
+});
 
 router.post('/chat', optionalAuth, customerAgentLimit, chatWithAgent);
 router.post('/seller/product-copy', requireAuth, requireSeller, sellerAgentLimit, generateSellerProductCopy);
 router.post('/seller/product-check', requireAuth, requireSeller, sellerAgentLimit, checkSellerProduct);
 router.post('/admin/briefing', requireAuth, requireAdmin, adminAgentLimit, getAdminAiBriefing);
+router.get('/admin/pending-products', requireAuth, requireAdmin, adminPendingRequestsLimit, getAdminPendingSellerProducts);
 
 export default router;
