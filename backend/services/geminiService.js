@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 
 export const GEMINI_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+const MODEL_TIMEOUT_MS = 12_000;
 
 export class GeminiConfigurationError extends Error {
   constructor() {
@@ -21,9 +22,9 @@ export class GeminiResponseError extends Error {
 
 const isRetryableModelError = (error) => {
   const status = Number(error?.status || error?.statusCode || error?.httpStatusCode);
-  const code = String(error?.code || error?.message || '').toUpperCase();
+  const code = `${error?.name || ''} ${error?.code || ''} ${error?.message || ''}`.toUpperCase();
   return status === 429 || status === 503
-    || /RESOURCE_EXHAUSTED|RATE.?LIMIT|TOO MANY REQUESTS|SERVICE_UNAVAILABLE|MODEL_OVERLOADED|\b429\b/.test(code);
+    || /RESOURCE_EXHAUSTED|RATE.?LIMIT|TOO MANY REQUESTS|SERVICE_UNAVAILABLE|MODEL_OVERLOADED|TIME.?OUT|ETIMEDOUT|ECONNABORTED|ABORT_ERR|CONTINUATIONINTERRUPTEDERROR|\b429\b/.test(code);
 };
 
 const parseInteractionOutput = (interaction) => {
@@ -51,18 +52,21 @@ export const generateStructuredResponse = async ({
 
   for (let index = 0; index < models.length; index += 1) {
     try {
-      const interaction = await client.interactions.create({
-        model: models[index],
-        input,
-        system_instruction: systemInstruction,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema,
+      const interaction = await client.interactions.create(
+        {
+          model: models[index],
+          input,
+          system_instruction: systemInstruction,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema,
+          },
+          generation_config: generationConfig,
+          store: false,
         },
-        generation_config: generationConfig,
-        store: false,
-      });
+        { timeout_ms: MODEL_TIMEOUT_MS },
+      );
       return { data: parseInteractionOutput(interaction), model: models[index] };
     } catch (error) {
       if (index === 0 && isRetryableModelError(error)) continue;

@@ -17,8 +17,8 @@ test('Gemini structured responses use the primary model and do not store interac
   const requests = [];
   const client = {
     interactions: {
-      async create(request) {
-        requests.push(request);
+      async create(request, options) {
+        requests.push({ request, options });
         return { output_text: '{"reply":"hello"}' };
       },
     },
@@ -34,13 +34,14 @@ test('Gemini structured responses use the primary model and do not store interac
   assert.equal(result.model, GEMINI_PRIMARY_MODEL);
   assert.deepEqual(result.data, { reply: 'hello' });
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].model, GEMINI_PRIMARY_MODEL);
-  assert.equal(requests[0].store, false);
-  assert.deepEqual(requests[0].generation_config, {
+  assert.equal(requests[0].request.model, GEMINI_PRIMARY_MODEL);
+  assert.equal(requests[0].request.store, false);
+  assert.deepEqual(requests[0].request.generation_config, {
     max_output_tokens: 1024,
     thinking_level: 'low',
   });
-  assert.deepEqual(requests[0].response_format.schema, schema);
+  assert.deepEqual(requests[0].request.response_format.schema, schema);
+  assert.equal(requests[0].options.timeout_ms, 12_000);
 });
 
 test('Gemini rate limits fall back to the configured low-latency model', async () => {
@@ -52,6 +53,29 @@ test('Gemini rate limits fall back to the configured low-latency model', async (
         if (model === GEMINI_PRIMARY_MODEL) {
           const error = new Error('Rate limited');
           error.status = 429;
+          throw error;
+        }
+        return { output_text: '{"reply":"ready"}' };
+      },
+    },
+  };
+
+  const result = await generateStructuredResponse({ input: 'Hello', schema, client });
+
+  assert.deepEqual(requestedModels, [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL]);
+  assert.equal(result.model, GEMINI_FALLBACK_MODEL);
+  assert.deepEqual(result.data, { reply: 'ready' });
+});
+
+test('Gemini timeouts fall back to the configured low-latency model', async () => {
+  const requestedModels = [];
+  const client = {
+    interactions: {
+      async create({ model }) {
+        requestedModels.push(model);
+        if (model === GEMINI_PRIMARY_MODEL) {
+          const error = new Error('Request timed out');
+          error.name = 'TimeoutError';
           throw error;
         }
         return { output_text: '{"reply":"ready"}' };
