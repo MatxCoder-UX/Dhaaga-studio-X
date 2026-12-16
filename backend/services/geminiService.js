@@ -192,6 +192,32 @@ export const generateStreamingResponse = async ({
       }
     } catch (error) {
       if (index === 0 && isRetryableModelError(error)) continue;
+      if (index === models.length - 1 && isRetryableModelError(error)) break;
+      throw error;
+    }
+  }
+
+  if (client.models?.generateContent) {
+    try {
+      const response = await client.models.generateContent({
+        model: GEMINI_FALLBACK_MODEL,
+        contents: `${systemInstruction}\n\nInput: ${input}\n\nReturn JSON only.`,
+        config: { maxOutputTokens: generationConfig.max_output_tokens },
+      });
+      const text = response.text?.trim();
+      if (!text) throw new GeminiResponseError('Gemini returned an empty response.');
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) throw new GeminiResponseError('Gemini returned an invalid structured response.');
+      let data;
+      try {
+        data = JSON.parse(jsonMatch[0]);
+      } catch {
+        throw new GeminiResponseError('Gemini returned an invalid structured response.');
+      }
+      if (typeof data.reply === 'string' && data.reply) onText?.(data.reply, JSON.stringify(data));
+      return { data: { ...data, intent: data.intent || 'general' }, model: GEMINI_FALLBACK_MODEL };
+    } catch (error) {
+      if (error?.code === 'GEMINI_INVALID_RESPONSE') throw error;
       throw error;
     }
   }

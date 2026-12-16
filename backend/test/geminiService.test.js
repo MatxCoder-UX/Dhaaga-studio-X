@@ -179,6 +179,36 @@ test('Gemini native speech rejects unsupported voices and missing audio', async 
   );
 });
 
+test('Gemini streaming uses direct SDK fallback when interactions are unavailable', async () => {
+  const deltas = [];
+  const client = {
+    interactions: {
+      async create() {
+        const error = new Error('Interactions unavailable');
+        error.status = 503;
+        throw error;
+      },
+    },
+    models: {
+      async generateContent() {
+        return { text: '{"reply":"Live fallback ready","intent":"general"}' };
+      },
+    },
+  };
+
+  const result = await generateStreamingResponse({
+    input: 'Assalam o alaikum',
+    systemInstruction: 'Reply in the user language.',
+    schema,
+    client,
+    onText: (_delta, accumulated) => deltas.push(accumulated),
+  });
+
+  assert.equal(result.model, GEMINI_FALLBACK_MODEL);
+  assert.equal(result.data.reply, 'Live fallback ready');
+  assert.equal(deltas.length, 1);
+});
+
 test('Gemini payment slip vision validates a data URL without auto-confirming', async () => {
   let request;
   const client = {
