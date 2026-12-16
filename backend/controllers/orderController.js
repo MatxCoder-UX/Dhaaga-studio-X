@@ -271,7 +271,11 @@ export const placeOrder = async (req, res, next) => {
       appliedCoupon = couponResult.coupon;
     }
 
-    const products = await Product.find({ _id: { $in: productIds }, isActive: true });
+    const products = await Product.find({
+      _id: { $in: productIds },
+      isActive: true,
+      approvalStatus: { $nin: ['pending', 'rejected'] },
+    });
     if (products.length !== productIds.length) {
       return res.status(409).json({ message: 'One or more selected products are no longer available.' });
     }
@@ -313,7 +317,12 @@ export const placeOrder = async (req, res, next) => {
 
     for (const item of orderLines) {
       const product = await Product.findOneAndUpdate(
-        { _id: item.productId, isActive: true, stock: { $gte: item.quantity } },
+        {
+          _id: item.productId,
+          isActive: true,
+          approvalStatus: { $nin: ['pending', 'rejected'] },
+          stock: { $gte: item.quantity },
+        },
         { $inc: { stock: -item.quantity } },
         { new: true },
       );
@@ -619,7 +628,7 @@ export const getAdminOrders = async (_req, res, next) => {
   try {
     const orders = await Order.find()
       .select('-safepayTrackerId -paymentExpiresAt -paymentStockReleasedAt')
-      .populate('user', 'name email')
+      .populate('user', 'name email accountType accountCode')
       .sort({ createdAt: -1 })
       .lean();
     return res.status(200).json(orders);

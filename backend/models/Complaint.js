@@ -13,6 +13,7 @@ const complaintSchema = new mongoose.Schema(
     email: { type: String, required: true, trim: true, lowercase: true, maxlength: 254 },
     phoneNumber: { type: String, trim: true, maxlength: 30, default: '' },
     orderNumber: { type: String, trim: true, maxlength: 80, default: '' },
+    sellers: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: [], index: true },
     subject: { type: String, required: true, trim: true, maxlength: 140 },
     message: { type: String, required: true, trim: true, maxlength: 5000 },
     status: {

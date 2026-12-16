@@ -1,5 +1,4 @@
 import mongoose from 'mongoose';
-import productDepartments from '../data/productDepartments.js';
 
 const productColorSchema = new mongoose.Schema(
   {
@@ -37,7 +36,7 @@ const productSchema = new mongoose.Schema(
     sizes: { type: [{ type: String, trim: true, maxlength: 32 }], default: [] },
     department: {
       type: String,
-      enum: productDepartments.map(({ slug }) => slug),
+      match: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
       default: 'menswear',
       index: true,
     },
@@ -54,6 +53,8 @@ const productSchema = new mongoose.Schema(
     saleHistory: { type: [productSaleHistorySchema], default: [], select: false },
     stock: { type: Number, required: true, min: 0, default: 0 },
     seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    approvalStatus: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'approved', index: true },
+    approvalNote: { type: String, trim: true, maxlength: 500, default: '' },
     rating: { type: Number, default: 4.8, min: 0, max: 5 },
     isActive: { type: Boolean, default: true },
     isFeatured: { type: Boolean, default: false },

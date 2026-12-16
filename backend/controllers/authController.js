@@ -5,6 +5,8 @@ import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
+import ProductCategoryRequest from '../models/ProductCategoryRequest.js';
+import SupplierPurchase from '../models/SupplierPurchase.js';
 import UserActivity from '../models/UserActivity.js';
 import RegistrationChallenge from '../models/RegistrationChallenge.js';
 import OAuthLoginChallenge from '../models/OAuthLoginChallenge.js';
@@ -39,6 +41,8 @@ const publicUser = (user) => ({
   avatarUrl: user.avatarUrl || '',
   emailVerifiedAt: user.emailVerifiedAt || null,
   role: user.role,
+  accountType: user.role === 'admin' ? 'admin' : user.accountType || 'customer',
+  accountCode: user.role === 'admin' ? 1 : user.accountType === 'seller' ? 3 : 2,
   isActive: user.isActive,
   isArchived: user.isArchived,
   createdAt: user.createdAt,
@@ -59,8 +63,8 @@ const getSocialClientUrl = () =>
 const getSocialRedirectUri = (provider) =>
   `${(process.env.PUBLIC_API_URL || `http://localhost:${process.env.PORT || 5000}`).replace(/\/$/, '')}/api/auth/${provider}/callback`;
 
-const createSocialState = (provider) =>
-  jwt.sign({ provider, nonce: randomBytes(18).toString('hex') }, process.env.JWT_SECRET, { expiresIn: '10m' });
+const createSocialState = (provider, accountType) =>
+  jwt.sign({ provider, accountType, nonce: randomBytes(18).toString('hex') }, process.env.JWT_SECRET, { expiresIn: '10m' });
 
 const getSocialStateCookie = (state, maxAge) => (
   `${SOCIAL_STATE_COOKIE}=${encodeURIComponent(state)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
@@ -89,13 +93,13 @@ const matchesSocialState = (expected, actual) => {
 const verifySocialState = (provider, state) => {
   try {
     const payload = jwt.verify(state, process.env.JWT_SECRET);
-    return payload.provider === provider;
+    return payload.provider === provider ? payload : null;
   } catch {
-    return false;
+    return null;
   }
 };
 
-const completeSocialLogin = async ({ email, name, provider }) => {
+const completeSocialLogin = async ({ email, name, provider, accountType = 'customer' }) => {
   const normalizedEmail = email.trim().toLowerCase();
   let user = await User.findOne({ email: normalizedEmail });
   if (!user) {
@@ -104,7 +108,10 @@ const completeSocialLogin = async ({ email, name, provider }) => {
       email: normalizedEmail,
       password: await bcrypt.hash(randomBytes(32).toString('hex'), 12),
       emailVerifiedAt: new Date(),
+      accountType,
     });
+  } else if (user.role === 'user' && accountType === 'seller' && user.accountType !== 'seller') {
+    user.accountType = 'seller';
   }
   if (!user.isActive || user.isArchived) {
     return { error: 'This account is inactive. Contact the store administrator.' };
@@ -128,7 +135,9 @@ export const startGoogleAuth = (req, res) => {
     return res.redirect(`${getSocialClientUrl()}/login?oauthError=Google%20sign-in%20is%20not%20configured%20yet.`);
   }
   const redirectUri = getSocialRedirectUri('google');
-  const state = createSocialState('google');
+  const requestedAccountType = req.query.accountType;
+  const accountType = requestedAccountType === 'seller' ? 'seller' : 'customer';
+  const state = createSocialState('google', accountType);
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
@@ -146,7 +155,8 @@ export const googleAuthCallback = async (req, res) => {
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const expectedState = readSocialStateCookie(req.headers.cookie);
     res.setHeader('Set-Cookie', getSocialStateCookie('', 0));
-    if (!matchesSocialState(expectedState, state) || !verifySocialState('google', state)) {
+    const statePayload = verifySocialState('google', state);
+    if (!matchesSocialState(expectedState, state) || !statePayload) {
       return res.redirect(`${getSocialClientUrl()}/login?oauthError=The%20Google%20sign-in%20request%20expired.`);
     }
     if (req.query.error || !req.query.code) {
@@ -173,7 +183,13 @@ export const googleAuthCallback = async (req, res) => {
     if (!profileResponse.ok || profile.aud !== process.env.GOOGLE_CLIENT_ID || profile.email_verified !== 'true') {
       throw new Error('Google profile verification failed.');
     }
-    const result = await completeSocialLogin({ email: profile.email, name: profile.name || 'Google Customer', provider: 'Google' });
+    const accountType = statePayload.accountType === 'seller' ? 'seller' : 'customer';
+    const result = await completeSocialLogin({
+      email: profile.email,
+      name: profile.name || 'Google Customer',
+      provider: 'Google',
+      accountType,
+    });
     if (result.error) return res.redirect(`${getSocialClientUrl()}/login?oauthError=${encodeURIComponent(result.error)}`);
     const code = randomBytes(32).toString('hex');
     await OAuthLoginChallenge.create({
@@ -222,10 +238,16 @@ export const sendRegistrationCode = async (req, res, next) => {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const phoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
+    const accountType = body.accountType === 'seller' ? 'seller' : body.accountType === 'customer' || body.accountType == null
+      ? 'customer'
+      : '';
     const { password } = body;
 
     if (!name || name.length > 100) {
       return res.status(400).json({ message: 'Enter your name (up to 100 characters).' });
+    }
+    if (!accountType) {
+      return res.status(400).json({ message: 'Choose a customer or seller account.' });
     }
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ message: 'Enter a valid email address.' });
@@ -274,6 +296,7 @@ export const sendRegistrationCode = async (req, res, next) => {
     ]);
     const challengeUpdates = {
       name,
+      accountType,
       passwordHash,
       phoneNumber,
       codeHash: hashRegistrationCode(email, code),
@@ -428,6 +451,7 @@ export const verifyRegistrationCode = async (req, res, next) => {
       name: challenge.name,
       email: challenge.email,
       password: challenge.passwordHash,
+      accountType: challenge.accountType || 'customer',
       emailVerifiedAt: challenge.verificationChannel === 'email' ? verifiedAt : null,
       phoneNumber: challenge.phoneNumber,
       phoneVerifiedAt: challenge.verificationChannel === 'voice' ? verifiedAt : null,
@@ -529,7 +553,7 @@ export const getAdminUsers = async (req, res, next) => {
       ? { role: 'user', isArchived: true }
       : { role: 'user', isArchived: { $ne: true } };
     const users = await User.find(filter)
-      .select('name username email phoneNumber avatarUrl emailVerifiedAt role isActive isArchived archivedAt lastLoginAt loginHistory createdAt')
+      .select('name username email phoneNumber avatarUrl emailVerifiedAt role accountType accountCode isActive isArchived archivedAt lastLoginAt loginHistory createdAt')
       .sort({ lastLoginAt: -1, createdAt: -1 })
       .lean();
     return res.status(200).json(users);
@@ -621,6 +645,17 @@ export const updateAdminUser = async (req, res, next) => {
         { seller: user._id, isActive: true },
         { isActive: false },
       );
+      await ProductCategoryRequest.updateMany(
+        { seller: user._id, status: 'pending' },
+        {
+          $set: {
+            status: 'rejected',
+            reviewNote: 'Seller account is inactive.',
+            reviewedBy: req.user._id,
+            reviewedAt: new Date(),
+          },
+        },
+      );
     }
 
     Object.assign(user, updates);
@@ -652,6 +687,17 @@ export const deleteAdminUser = async (req, res, next) => {
         { seller: user._id, isActive: true },
         { isActive: false },
       );
+      await ProductCategoryRequest.updateMany(
+        { seller: user._id, status: 'pending' },
+        {
+          $set: {
+            status: 'rejected',
+            reviewNote: 'Seller account was archived.',
+            reviewedBy: req.user._id,
+            reviewedAt: new Date(),
+          },
+        },
+      );
       user.isActive = false;
       user.isArchived = true;
       user.archivedAt = new Date();
@@ -661,13 +707,15 @@ export const deleteAdminUser = async (req, res, next) => {
       return res.status(200).json({ message: 'User moved to the archive. Their order history has been kept.' });
     }
     if (mode === 'permanent') {
-      const [ownedProducts, sellerOrders] = await Promise.all([
+      const [ownedProducts, sellerOrders, supplierPurchases, categoryRequests] = await Promise.all([
         Product.exists({ seller: user._id }),
         Order.exists({ 'sellerSettlements.seller': user._id }),
+        SupplierPurchase.exists({ seller: user._id }),
+        ProductCategoryRequest.exists({ seller: user._id, status: { $in: ['pending', 'approved'] } }),
       ]);
-      if (ownedProducts || sellerOrders) {
+      if (ownedProducts || sellerOrders || supplierPurchases || categoryRequests) {
         return res.status(409).json({
-          message: 'This account has marketplace listings or payout history. Archive it instead to preserve ownership and settlement records.',
+          message: 'This account has marketplace listings, category requests, supplier purchases, or payout history. Archive it instead to preserve ownership and financial records.',
         });
       }
       await Product.updateMany(

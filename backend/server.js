@@ -112,6 +112,26 @@ const initializeStore = async () => {
     },
   })));
 
+  const sellerIds = await Product.distinct('seller', { seller: { $ne: null } });
+  if (sellerIds.length) {
+    await User.updateMany(
+      { _id: { $in: sellerIds }, role: 'user' },
+      { $set: { accountType: 'seller', accountCode: 3 } },
+    );
+  }
+  await User.updateMany(
+    { role: 'admin', accountCode: { $ne: 1 } },
+    { $set: { accountCode: 1 } },
+  );
+  await User.updateMany(
+    { role: 'user', accountType: 'seller', accountCode: { $ne: 3 } },
+    { $set: { accountCode: 3 } },
+  );
+  await User.updateMany(
+    { role: 'user', accountType: { $ne: 'seller' }, accountCode: { $ne: 2 } },
+    { $set: { accountType: 'customer', accountCode: 2 } },
+  );
+
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
   if (!email && !password) {
@@ -194,12 +214,14 @@ const ensureDatabaseConnected = async () => {
 };
 
 app.use(async (_req, _res, next) => {
-  const isPublicRead = _req.method === 'GET'
-    && (_req.path === '/api/health' || _req.path === '/api/products/categories');
+  const isPublicRead = _req.method === 'GET' && _req.path === '/api/health';
   if (isPublicRead) return next();
 
   try {
-    if (_req.method === 'GET' && _req.path === '/api/settings/contact') {
+    if (
+      _req.method === 'GET'
+      && (_req.path === '/api/settings/contact' || _req.path === '/api/products/categories')
+    ) {
       await ensureDatabaseConnected();
     } else {
       await ensureStoreInitialized();

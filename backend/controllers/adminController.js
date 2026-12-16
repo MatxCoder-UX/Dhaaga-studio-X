@@ -29,7 +29,7 @@ export const getAdminOverview = async (_req, res, next) => {
   try {
     const [userCount, productCount, orderCount, revenueResult, users, orders] = await Promise.all([
       User.countDocuments({ role: 'user', isArchived: { $ne: true } }),
-      Product.countDocuments({ isActive: true }),
+      Product.countDocuments({ isActive: true, approvalStatus: { $nin: ['pending', 'rejected'] } }),
       Order.countDocuments(),
       Order.aggregate([
         {

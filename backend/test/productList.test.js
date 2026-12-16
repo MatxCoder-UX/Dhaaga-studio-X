@@ -19,7 +19,11 @@ test('public product lists select only fields required by collection cards', asy
     },
   };
   const originalFind = Product.find;
-  Product.find = () => query;
+  let findFilter;
+  Product.find = (filter) => {
+    findFilter = filter;
+    return query;
+  };
 
   const response = {
     statusCode: 0,
@@ -44,6 +48,10 @@ test('public product lists select only fields required by collection cards', asy
 
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.body, expectedProducts);
+  assert.deepEqual(findFilter, {
+    isActive: true,
+    approvalStatus: { $nin: ['pending', 'rejected'] },
+  });
   assert.match(selectedFields, /\bname\b/);
   assert.match(selectedFields, /\bimageUrl\b/);
   assert.match(selectedFields, /\bprice\b/);

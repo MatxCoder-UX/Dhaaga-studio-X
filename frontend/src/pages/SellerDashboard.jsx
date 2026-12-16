@@ -45,11 +45,34 @@ const itemStatusTransitions = {
   delivered: '',
 }
 
+const createEmptyPurchaseForm = () => {
+  const date = new Date()
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+  return {
+    supplierName: '',
+    supplierPhone: '',
+    supplierEmail: '',
+    invoiceNumber: '',
+    purchasedAt: date.toISOString().slice(0, 16),
+    productId: '',
+    quantity: '1',
+    unitCost: '',
+    amountPaid: '0',
+    paymentMethod: 'cash',
+    paymentReference: '',
+    notes: '',
+  }
+}
+
 const SellerDashboard = () => {
   const [dashboard, setDashboard] = useState(null)
   const [departments, setDepartments] = useState([])
+  const [categoryRequests, setCategoryRequests] = useState([])
+  const [purchases, setPurchases] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [categorySaving, setCategorySaving] = useState(false)
+  const [purchaseSaving, setPurchaseSaving] = useState(false)
   const [workingKey, setWorkingKey] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -58,10 +81,22 @@ const SellerDashboard = () => {
   const [form, setForm] = useState(emptyProduct)
   const [couponEditorOpen, setCouponEditorOpen] = useState(false)
   const [couponForm, setCouponForm] = useState({ code: '', discountPercent: '', productIds: [], expiresAt: '' })
+  const [categoryForm, setCategoryForm] = useState({ departmentName: '', subcategoryName: '' })
+  const [purchaseForm, setPurchaseForm] = useState(createEmptyPurchaseForm)
+  const [paymentPurchase, setPaymentPurchase] = useState(null)
+  const [supplierPayment, setSupplierPayment] = useState({ amount: '', method: 'cash', reference: '' })
 
   const loadDashboard = useCallback(async () => {
-    const data = await apiRequest('/products/seller/dashboard', { auth: true })
+    const [data, purchaseData, categoryRequestData, catalog] = await Promise.all([
+      apiRequest('/products/seller/dashboard', { auth: true }),
+      apiRequest('/products/seller/purchases', { auth: true }),
+      apiRequest('/products/seller/categories/requests', { auth: true }),
+      getProductCategories(),
+    ])
     setDashboard(data)
+    setPurchases(purchaseData)
+    setCategoryRequests(categoryRequestData)
+    setDepartments(catalog)
   }, [])
 
   useEffect(() => {
@@ -69,11 +104,15 @@ const SellerDashboard = () => {
     Promise.all([
       apiRequest('/products/seller/dashboard', { auth: true }),
       getProductCategories(),
+      apiRequest('/products/seller/categories/requests', { auth: true }),
+      apiRequest('/products/seller/purchases', { auth: true }),
     ])
-      .then(([data, catalog]) => {
+      .then(([data, catalog, categoryRequestData, purchaseData]) => {
         if (!active) return
         setDashboard(data)
         setDepartments(catalog)
+        setCategoryRequests(categoryRequestData)
+        setPurchases(purchaseData)
       })
       .catch((requestError) => {
         if (active) setError(requestError.message)
@@ -84,11 +123,23 @@ const SellerDashboard = () => {
     return () => { active = false }
   }, [])
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      loadDashboard().catch((requestError) => setError(requestError.message))
+    }, 30000)
+    return () => window.clearInterval(timer)
+  }, [loadDashboard])
+
   const currentDepartment = useMemo(
     () => departments.find(({ slug }) => slug === form.department),
     [departments, form.department],
   )
-  const activeProducts = (dashboard?.products || []).filter((product) => product.isActive)
+  const activeProducts = (dashboard?.products || []).filter((product) => (
+    product.isActive && !['pending', 'rejected'].includes(product.approvalStatus)
+  ))
+  const availablePurchaseProducts = dashboard?.products || []
+  const supplierBalanceDue = purchases.reduce((sum, purchase) => sum + Number(purchase.balanceDue || 0), 0)
 
   const toLocalDateTimeValue = (value) => {
     const date = value ? new Date(value) : new Date()
@@ -209,6 +260,84 @@ const SellerDashboard = () => {
     }
   }
 
+  const submitCategoryRequest = async (event) => {
+    event.preventDefault()
+    setCategorySaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await apiRequest('/products/seller/categories/requests', {
+        method: 'POST',
+        auth: true,
+        body: categoryForm,
+      })
+      setNotice(result.message)
+      setCategoryForm({ departmentName: '', subcategoryName: '' })
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setCategorySaving(false)
+    }
+  }
+
+  const submitSupplierPurchase = async (event) => {
+    event.preventDefault()
+    setPurchaseSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await apiRequest('/products/seller/purchases', {
+        method: 'POST',
+        auth: true,
+        body: {
+          ...purchaseForm,
+          purchasedAt: new Date(purchaseForm.purchasedAt).toISOString(),
+          amountPaid: Number(purchaseForm.amountPaid),
+          items: [{
+            productId: purchaseForm.productId,
+            quantity: Number(purchaseForm.quantity),
+            unitCost: Number(purchaseForm.unitCost),
+          }],
+        },
+      })
+      setNotice(result.message)
+      setPurchaseForm(createEmptyPurchaseForm())
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setPurchaseSaving(false)
+    }
+  }
+
+  const recordSupplierPayment = async (event) => {
+    event.preventDefault()
+    if (!paymentPurchase) return
+    setPurchaseSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await apiRequest(`/products/seller/purchases/${paymentPurchase._id}/payments`, {
+        method: 'POST',
+        auth: true,
+        body: {
+          amount: Number(supplierPayment.amount),
+          method: supplierPayment.method,
+          reference: supplierPayment.reference,
+        },
+      })
+      setNotice(result.message)
+      setPaymentPurchase(null)
+      setSupplierPayment({ amount: '', method: 'cash', reference: '' })
+      await loadDashboard()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setPurchaseSaving(false)
+    }
+  }
+
   const changeCouponStatus = async (coupon) => {
     setWorkingKey(`coupon-${coupon._id}`)
     setError('')
@@ -312,8 +441,26 @@ const SellerDashboard = () => {
 
             <div className="seller-policy-note">
               <CircleDollarSign size={17} />
-              <p>New listings publish immediately. Dhaaga retains a <strong>5% commission</strong>; payouts are recorded manually by the store after payment and delivery are confirmed.</p>
+              <p>New listings and edits need administrator approval before appearing in the shop. Dhaaga retains a <strong>5% commission</strong>; payouts are recorded manually after payment and delivery are confirmed.</p>
             </div>
+
+            <section className="seller-content-section">
+              <div className="seller-section-heading"><div><p className="eyebrow">Store taxonomy</p><h2>Category requests</h2></div><span>{categoryRequests.filter(({ status }) => status === 'pending').length} pending</span></div>
+              <p className="seller-muted">Request a department and subcategory. They become available for your products after the administrator approves them.</p>
+              <form className="seller-category-request-form" onSubmit={submitCategoryRequest}>
+                <label>Department / main category<input required minLength="2" maxLength="60" value={categoryForm.departmentName} onChange={(event) => setCategoryForm({ ...categoryForm, departmentName: event.target.value })} /></label>
+                <label>Subcategory<input required minLength="2" maxLength="60" value={categoryForm.subcategoryName} onChange={(event) => setCategoryForm({ ...categoryForm, subcategoryName: event.target.value })} /></label>
+                <button className="secondary-button" type="submit" disabled={categorySaving}>{categorySaving ? 'Sending…' : 'Request approval'}</button>
+              </form>
+              {categoryRequests.length > 0 && (
+                <ul className="seller-category-request-list">
+                  {categoryRequests.map((request) => <li key={request._id}>
+                    <span><strong>{request.departmentName} / {request.subcategoryName}</strong>{request.reviewNote && <small>{request.reviewNote}</small>}</span>
+                    <span className={`seller-status ${request.status === 'approved' ? 'is-live' : ''}`}>{request.status}</span>
+                  </li>)}
+                </ul>
+              )}
+            </section>
 
             <section className="seller-content-section">
               <div className="seller-section-heading">
@@ -328,10 +475,13 @@ const SellerDashboard = () => {
                       <div className="seller-product-copy">
                         <div className="seller-product-title">
                           <h3>{product.name}</h3>
-                          <span className={product.isActive ? 'seller-status is-live' : 'seller-status'}>{product.isActive ? 'Published' : 'Unpublished'}</span>
+                          <span className={product.approvalStatus === 'approved' || !product.approvalStatus ? 'seller-status is-live' : 'seller-status'}>
+                            {product.approvalStatus === 'pending' ? 'Awaiting approval' : product.approvalStatus === 'rejected' ? 'Rejected' : product.isActive ? 'Published' : 'Unpublished'}
+                          </span>
                         </div>
                         <p>{product.category} · Stock: {product.stock}</p>
                         <strong>{formatPrice(product.price, 'PKR')}</strong>
+                        {product.approvalNote && <small className="seller-approval-note">{product.approvalNote}</small>}
                         {(product.isFeatured || product.isHotSale) && (
                           <div className="seller-product-promotions">
                             {product.isFeatured && <span>Most Recommended</span>}
@@ -340,7 +490,7 @@ const SellerDashboard = () => {
                         )}
                         <div className="seller-product-actions">
                           <button type="button" className="secondary-button" onClick={() => openEditor(product)}><Pencil size={14} /> Edit</button>
-                          <button type="button" className="secondary-button" disabled={workingKey === `product-${product._id}`} onClick={() => changeVisibility(product)}>
+                          <button type="button" className="secondary-button" disabled={workingKey === `product-${product._id}` || ['pending', 'rejected'].includes(product.approvalStatus)} onClick={() => changeVisibility(product)}>
                             {product.isActive ? <EyeOff size={14} /> : <Eye size={14} />}
                             {product.isActive ? 'Unpublish' : 'Publish'}
                           </button>
@@ -350,7 +500,7 @@ const SellerDashboard = () => {
                   ))}
                 </div>
               ) : (
-                <div className="seller-empty"><Package size={22} /><h3>Your catalog starts here</h3><p>Add your first product and it will be published to the storefront right away.</p></div>
+                <div className="seller-empty"><Package size={22} /><h3>Your catalog starts here</h3><p>Add your first product and submit it for administrator approval.</p></div>
               )}
               {dashboard.productCount > dashboard.products.length && <p className="seller-list-limit">Showing the latest {dashboard.products.length} of {dashboard.productCount} products.</p>}
             </section>
@@ -386,6 +536,51 @@ const SellerDashboard = () => {
               ) : (
                 <div className="seller-empty"><h3>No coupons yet</h3><p>Create a coupon and limit it to one or more of your published products.</p></div>
               )}
+            </section>
+
+            <section className="seller-content-section">
+              <div className="seller-section-heading">
+                <div><p className="eyebrow">Inventory &amp; payables</p><h2>My suppliers</h2></div>
+                <span>Balance due: {formatPrice(supplierBalanceDue, 'PKR')}</span>
+              </div>
+              <p className="seller-muted">Record stock bought from your suppliers. Each purchase updates only your product inventory and keeps its payments and remaining balance.</p>
+              {availablePurchaseProducts.length ? (
+                <form className="seller-vendor-purchase-form" onSubmit={submitSupplierPurchase}>
+                  <label>Supplier / company<input required maxLength="120" value={purchaseForm.supplierName} onChange={(event) => setPurchaseForm({ ...purchaseForm, supplierName: event.target.value })} /></label>
+                  <label>Supplier phone<input type="tel" maxLength="30" value={purchaseForm.supplierPhone} onChange={(event) => setPurchaseForm({ ...purchaseForm, supplierPhone: event.target.value })} /></label>
+                  <label>Supplier email<input type="email" maxLength="254" value={purchaseForm.supplierEmail} onChange={(event) => setPurchaseForm({ ...purchaseForm, supplierEmail: event.target.value })} /></label>
+                  <label>Invoice number<input maxLength="80" value={purchaseForm.invoiceNumber} onChange={(event) => setPurchaseForm({ ...purchaseForm, invoiceNumber: event.target.value })} /></label>
+                  <label>Purchase date<input type="datetime-local" required value={purchaseForm.purchasedAt} onChange={(event) => setPurchaseForm({ ...purchaseForm, purchasedAt: event.target.value })} /></label>
+                  <label>Product<select required value={purchaseForm.productId} onChange={(event) => setPurchaseForm({ ...purchaseForm, productId: event.target.value })}>
+                    <option value="">Choose one of your products</option>
+                    {availablePurchaseProducts.map((product) => <option key={product._id} value={product._id}>{product.name} · current stock {product.stock}</option>)}
+                  </select></label>
+                  <label>Quantity<input type="number" required min="1" max="100000" step="1" value={purchaseForm.quantity} onChange={(event) => setPurchaseForm({ ...purchaseForm, quantity: event.target.value })} /></label>
+                  <label>Unit cost (PKR)<input type="number" required min="0" step="0.01" value={purchaseForm.unitCost} onChange={(event) => setPurchaseForm({ ...purchaseForm, unitCost: event.target.value })} /></label>
+                  <label>Paid now (PKR)<input type="number" required min="0" step="0.01" value={purchaseForm.amountPaid} onChange={(event) => setPurchaseForm({ ...purchaseForm, amountPaid: event.target.value })} /></label>
+                  <label>Payment method<select value={purchaseForm.paymentMethod} onChange={(event) => setPurchaseForm({ ...purchaseForm, paymentMethod: event.target.value })}>
+                    <option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="other">Other</option>
+                  </select></label>
+                  <label>Payment reference<input maxLength="100" value={purchaseForm.paymentReference} onChange={(event) => setPurchaseForm({ ...purchaseForm, paymentReference: event.target.value })} /></label>
+                  <label className="seller-vendor-notes">Notes<textarea rows="2" maxLength="1000" value={purchaseForm.notes} onChange={(event) => setPurchaseForm({ ...purchaseForm, notes: event.target.value })} /></label>
+                  <button className="primary-button" type="submit" disabled={purchaseSaving}>{purchaseSaving ? 'Saving purchase…' : 'Record purchase & add stock'}</button>
+                </form>
+              ) : <p className="seller-muted">Add a product before recording a supplier purchase.</p>}
+              <div className="seller-vendor-purchase-list">
+                {purchases.map((purchase) => (
+                  <article className="seller-vendor-purchase" key={purchase._id}>
+                    <header><div><strong>{purchase.supplierName}</strong><small>{[purchase.supplierPhone, purchase.supplierEmail].filter(Boolean).join(' · ') || 'No supplier contact details'}</small><small>{purchase.invoiceNumber || 'No invoice'} · {new Date(purchase.purchasedAt).toLocaleString()}</small></div><strong className={purchase.balanceDue > 0 ? 'seller-balance-due' : 'seller-paid'}>{purchase.balanceDue > 0 ? `${formatPrice(purchase.balanceDue, 'PKR')} due` : 'Paid'}</strong></header>
+                    <ul>{purchase.items.map((item, index) => <li key={`${purchase._id}-${index}`}>{item.productName || item.product?.name || 'Product'} × {item.quantity} · {formatPrice(item.lineTotal, 'PKR')} total · {formatPrice(item.unitCost, 'PKR')} per unit</li>)}</ul>
+                    <div className="seller-vendor-purchase-totals"><span>Total <strong>{formatPrice(purchase.total, 'PKR')}</strong></span><span>Paid <strong>{formatPrice(purchase.amountPaid, 'PKR')}</strong></span></div>
+                    {purchase.payments?.map((payment, index) => <small className="seller-vendor-payment" key={`${purchase._id}-payment-${index}`}>{formatPrice(payment.amount, 'PKR')} · {payment.method} · {new Date(payment.paidAt).toLocaleString()}{payment.reference ? ` · Ref ${payment.reference}` : ''}</small>)}
+                    {purchase.balanceDue > 0 && <button type="button" className="secondary-button" onClick={() => {
+                      setPaymentPurchase(purchase)
+                      setSupplierPayment({ amount: '', method: 'cash', reference: '' })
+                    }}>Record supplier payment</button>}
+                  </article>
+                ))}
+                {!purchases.length && <p className="seller-muted">Your supplier purchase and payment history will appear here.</p>}
+              </div>
             </section>
 
             <section className="seller-two-column">
@@ -537,8 +732,8 @@ const SellerDashboard = () => {
                 <label>Features, one per line<textarea rows="3" value={form.features} onChange={(event) => setForm({ ...form, features: event.target.value })} /></label>
                 <label>Care instructions<input maxLength="500" value={form.careInstructions} onChange={(event) => setForm({ ...form, careInstructions: event.target.value })} /></label>
                 {error && <p className="form-error" role="alert">{error}</p>}
-                <p className="seller-editor-note"><AlertTriangle size={15} /> New listings publish immediately. Sale pricing applies only within the selected schedule.</p>
-                <footer><button className="secondary-button" type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button className="primary-button" type="submit" disabled={saving}>{saving ? <><LoaderCircle className="spin" size={15} /> Saving…</> : editingProduct ? 'Save changes' : 'Publish product'}</button></footer>
+                <p className="seller-editor-note"><AlertTriangle size={15} /> Submitting a new listing or edit sends it to the administrator for approval. Approved sale schedules apply only within their selected dates.</p>
+                <footer><button className="secondary-button" type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button className="primary-button" type="submit" disabled={saving}>{saving ? <><LoaderCircle className="spin" size={15} /> Saving…</> : editingProduct ? 'Submit changes for review' : 'Submit for approval'}</button></footer>
               </form>
             </section>
           </div>
@@ -579,6 +774,29 @@ const SellerDashboard = () => {
                 <footer>
                   <button className="secondary-button" type="button" disabled={saving} onClick={closeCouponEditor}>Cancel</button>
                   <button className="primary-button" type="submit" disabled={saving || !activeProducts.length}>{saving ? 'Saving…' : 'Create coupon'}</button>
+                </footer>
+              </form>
+            </section>
+          </div>
+        )}
+        {paymentPurchase && (
+          <div className="seller-editor-backdrop">
+            <section className="seller-editor" role="dialog" aria-modal="true" aria-labelledby="seller-payment-title">
+              <header>
+                <div><p className="eyebrow">Supplier payment</p><h2 id="seller-payment-title">Pay {paymentPurchase.supplierName}</h2></div>
+                <button type="button" className="icon-button" disabled={purchaseSaving} onClick={() => setPaymentPurchase(null)} aria-label="Close payment form">×</button>
+              </header>
+              <form onSubmit={recordSupplierPayment}>
+                <p className="seller-muted">Remaining balance: {formatPrice(paymentPurchase.balanceDue, 'PKR')}</p>
+                <label>Payment amount<input type="number" required min="0.01" max={paymentPurchase.balanceDue} step="0.01" value={supplierPayment.amount} onChange={(event) => setSupplierPayment({ ...supplierPayment, amount: event.target.value })} /></label>
+                <label>Payment method<select value={supplierPayment.method} onChange={(event) => setSupplierPayment({ ...supplierPayment, method: event.target.value })}>
+                  <option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="other">Other</option>
+                </select></label>
+                <label>Payment reference<input maxLength="100" value={supplierPayment.reference} onChange={(event) => setSupplierPayment({ ...supplierPayment, reference: event.target.value })} /></label>
+                {error && <p className="form-error" role="alert">{error}</p>}
+                <footer>
+                  <button className="secondary-button" type="button" disabled={purchaseSaving} onClick={() => setPaymentPurchase(null)}>Cancel</button>
+                  <button className="primary-button" type="submit" disabled={purchaseSaving}>{purchaseSaving ? 'Saving…' : 'Save payment'}</button>
                 </footer>
               </form>
             </section>

@@ -87,7 +87,7 @@ export const createAdminProductSale = async (req, res, next) => {
     if (schedule.error) return res.status(400).json({ message: schedule.error });
 
     const product = await Product.findById(req.body.productId).select('+saleHistory');
-    if (!product || !product.isActive) {
+    if (!product || !product.isActive || ['pending', 'rejected'].includes(product.approvalStatus)) {
       return res.status(404).json({ message: 'Choose a product that is currently available.' });
     }
 

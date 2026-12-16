@@ -29,3 +29,10 @@ export const requireAdmin = (req, res, next) => {
   }
   return next();
 };
+
+export const requireSeller = (req, res, next) => {
+  if (req.user?.role !== 'user' || req.user?.accountType !== 'seller') {
+    return res.status(403).json({ message: 'A seller account is required.' });
+  }
+  return next();
+};

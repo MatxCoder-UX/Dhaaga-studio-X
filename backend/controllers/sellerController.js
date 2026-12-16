@@ -5,6 +5,7 @@ import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import { parseCouponDetails } from './couponController.js';
 import { readProduct } from './productController.js';
+import { getApprovedProductDepartments } from '../services/productCategories.js';
 import {
   canAdvanceSellerItemStatus,
   sellerItemStatusTransitions,
@@ -13,11 +14,11 @@ import { createProductSaleHistoryEntry, recordProductSaleChange } from '../servi
 
 const sameId = (left, right) => left?.toString() === right?.toString();
 
-export const readSellerProduct = (body, existingProduct = null) => {
+export const readSellerProduct = (body, existingProduct = null, departments) => {
   const result = readProduct({
     ...(body || {}),
     isActive: true,
-  }, existingProduct);
+  }, existingProduct, departments);
   if (result.error) return result;
   if (result.value.isHotSale && result.value.saleEndsAt?.getTime() <= Date.now()) {
     return { error: 'Hot Sale end time must be in the future.' };
@@ -170,24 +171,37 @@ export const getSellerDashboard = async (req, res, next) => {
           },
         },
       ]),
-      Product.find({ seller: sellerId, isActive: true, stock: { $lte: 5 } })
+      Product.find({
+        seller: sellerId,
+        isActive: true,
+        approvalStatus: { $nin: ['pending', 'rejected'] },
+        stock: { $lte: 5 },
+      })
         .select('name stock imageUrl')
         .sort({ stock: 1, name: 1 })
         .limit(20)
         .lean(),
-      Product.countDocuments({ seller: sellerId, isActive: true, stock: { $lte: 5 } }),
+      Product.countDocuments({
+        seller: sellerId,
+        isActive: true,
+        approvalStatus: { $nin: ['pending', 'rejected'] },
+        stock: { $lte: 5 },
+      }),
     ]);
 
     const sellerOrders = orders.map((order) => sellerOrderResponse(order, sellerId));
     const orderNumbers = sellerOrders.map(({ orderNumber }) => orderNumber);
     const [complaintRecords, orderTotals] = await Promise.all([
-      orderNumbers.length
-        ? Complaint.find({ orderNumber: { $in: orderNumbers } })
-          .select('orderNumber subject message status createdAt')
-          .sort({ createdAt: -1 })
-          .limit(50)
-          .lean()
-        : [],
+      Complaint.find({
+        $or: [
+          { sellers: sellerId },
+          { orderNumber: { $in: orderNumbers } },
+        ],
+      })
+        .select('orderNumber subject message status createdAt')
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
       Order.aggregate([
         { $match: { 'items.seller': sellerId, status: { $ne: 'cancelled' } } },
         { $unwind: '$items' },
@@ -239,18 +253,21 @@ export const getSellerDashboard = async (req, res, next) => {
 
 export const createSellerProduct = async (req, res, next) => {
   try {
-    const result = readSellerProduct(req.body);
+    const departments = await getApprovedProductDepartments();
+    const result = readSellerProduct(req.body, null, departments);
     if (result.error) return res.status(400).json({ message: result.error });
 
     const product = await Product.create({
       ...result.value,
       seller: req.user._id,
       isActive: true,
+      approvalStatus: 'pending',
+      approvalNote: '',
       saleHistory: result.value.isHotSale
         ? [createProductSaleHistoryEntry(result.value, result.value)]
         : [],
     });
-    return res.status(201).json({ message: 'Your product is now published.', product });
+    return res.status(201).json({ message: 'Your product was submitted for administrator approval.', product });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ message: 'A product with this name already exists.' });
     return next(error);
@@ -265,7 +282,8 @@ export const updateSellerProduct = async (req, res, next) => {
     const product = await Product.findOne({ _id: req.params.id, seller: req.user._id }).select('+saleHistory');
     if (!product) return res.status(404).json({ message: 'Your product was not found.' });
 
-    const result = readSellerProduct(req.body, product);
+    const departments = await getApprovedProductDepartments();
+    const result = readSellerProduct(req.body, product, departments);
     if (result.error) return res.status(400).json({ message: result.error });
     if (
       product.isHotSale
@@ -280,9 +298,11 @@ export const updateSellerProduct = async (req, res, next) => {
     Object.assign(product, result.value, {
       seller: req.user._id,
       isActive: product.isActive,
+      approvalStatus: 'pending',
+      approvalNote: '',
     });
     await product.save();
-    return res.status(200).json({ message: 'Your product has been updated.', product });
+    return res.status(200).json({ message: 'Your product changes were sent for administrator approval.', product });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ message: 'A product with this name already exists.' });
     return next(error);

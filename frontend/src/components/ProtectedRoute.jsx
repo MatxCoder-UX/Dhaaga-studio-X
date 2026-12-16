@@ -2,7 +2,7 @@ import { Navigate, useLocation } from 'react-router-dom'
 import AppLoader from './AppLoader'
 import useAuth from '../context/useAuth'
 
-const ProtectedRoute = ({ children, admin = false }) => {
+const ProtectedRoute = ({ children, admin = false, seller = false }) => {
   const { user, isAuthLoading } = useAuth()
   const location = useLocation()
 
@@ -12,6 +12,7 @@ const ProtectedRoute = ({ children, admin = false }) => {
     return <Navigate to={`/login?redirect=${encodeURIComponent(redirect)}`} replace />
   }
   if (admin && user.role !== 'admin') return <Navigate to="/" replace />
+  if (seller && (user.role !== 'user' || user.accountType !== 'seller')) return <Navigate to="/" replace />
   return children
 }
 

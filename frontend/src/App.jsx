@@ -141,7 +141,7 @@ const OAuthCallback = () => {
     apiRequest('/auth/google/exchange', { method: 'POST', body: { code } })
       .then((data) => {
         acceptSession(data)
-        window.location.replace(data.user.role === 'admin' ? '/admin' : '/')
+        window.location.replace(data.user.role === 'admin' ? '/admin' : data.user.accountType === 'seller' ? '/seller' : '/')
       })
       .catch(() => {
         window.location.replace('/login?oauthError=Social%20sign-in%20could%20not%20be%20completed.')
@@ -179,7 +179,7 @@ const App = () => (
               <Route path="/checkout" element={<NoIndexPage title="Checkout"><ProtectedRoute><Checkout /></ProtectedRoute></NoIndexPage>} />
               <Route path="/orders" element={<NoIndexPage title="Orders"><ProtectedRoute><Orders /></ProtectedRoute></NoIndexPage>} />
               <Route path="/settings/profile" element={<NoIndexPage title="Profile settings"><ProtectedRoute><ProfileSettings /></ProtectedRoute></NoIndexPage>} />
-              <Route path="/seller" element={<NoIndexPage title="Seller dashboard"><ProtectedRoute><SellerDashboard /></ProtectedRoute></NoIndexPage>} />
+              <Route path="/seller" element={<NoIndexPage title="Seller dashboard"><ProtectedRoute seller><SellerDashboard /></ProtectedRoute></NoIndexPage>} />
               <Route path="/order-confirmation/:orderNumber" element={<NoIndexPage title="Order confirmation"><ProtectedRoute><OrderConfirmation /></ProtectedRoute></NoIndexPage>} />
               <Route path="/order-email-action" element={<NoIndexPage title="Order email action"><OrderEmailAction /></NoIndexPage>} />
               <Route path="/admin" element={<NoIndexPage title="Admin dashboard"><ProtectedRoute admin><AdminDashboard /></ProtectedRoute></NoIndexPage>} />

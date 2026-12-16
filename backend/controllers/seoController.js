@@ -52,7 +52,10 @@ export const buildSitemapXml = (products, storeUrl = getStoreUrl()) => {
 
 export const getSitemap = async (_req, res, next) => {
   try {
-    const products = await Product.find({ isActive: true })
+    const products = await Product.find({
+      isActive: true,
+      approvalStatus: { $nin: ['pending', 'rejected'] },
+    })
       .select('slug updatedAt')
       .lean();
     return res

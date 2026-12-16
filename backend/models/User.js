@@ -11,6 +11,8 @@ const userSchema = new mongoose.Schema(
     phoneNumber: { type: String, default: '', trim: true },
     phoneVerifiedAt: { type: Date, default: null },
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
+    accountType: { type: String, enum: ['customer', 'seller'], default: 'customer' },
+    accountCode: { type: Number, enum: [1, 2, 3], default: 2 },
     isActive: { type: Boolean, default: true },
     isArchived: { type: Boolean, default: false },
     archivedAt: { type: Date, default: null },
@@ -22,5 +24,9 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+userSchema.pre('validate', function setAccountCode() {
+  this.accountCode = this.role === 'admin' ? 1 : this.accountType === 'seller' ? 3 : 2;
+});
 
 export default mongoose.model('User', userSchema);

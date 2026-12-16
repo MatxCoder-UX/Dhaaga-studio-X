@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import Complaint from '../models/Complaint.js';
+import Order from '../models/Order.js';
 import StoreSettings from '../models/StoreSettings.js';
 import {
   isEmailConfigured,
@@ -87,7 +88,13 @@ export const submitComplaint = async (req, res, next) => {
   if (result.error) return res.status(400).json({ message: result.error });
 
   try {
-    const complaint = await Complaint.create(result.value);
+    const relatedOrder = result.value.orderNumber
+      ? await Order.findOne({ orderNumber: result.value.orderNumber }).select('items.seller').lean()
+      : null;
+    const sellers = [...new Set((relatedOrder?.items || [])
+      .map((item) => item.seller?.toString())
+      .filter(Boolean))];
+    const complaint = await Complaint.create({ ...result.value, sellers });
     const adminRecipient = await findAdminRecipient();
     const [adminEmailSent, acknowledgementEmailSent] = await Promise.all([
       adminRecipient
@@ -131,6 +138,15 @@ export const getAdminComplaints = async (_req, res, next) => {
       Complaint.find().sort({ createdAt: -1 }).limit(500),
     ).lean();
     return res.status(200).json(complaints);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getAdminComplaintCount = async (_req, res, next) => {
+  try {
+    const count = await Complaint.countDocuments({ status: 'received' });
+    return res.status(200).json({ count });
   } catch (error) {
     return next(error);
   }

@@ -72,6 +72,51 @@ const emptyProduct = {
   isActive: true,
 }
 
+const reviewProduct = async (product, status) => {
+  setError('')
+  setNotice('')
+  setIsWorking(true)
+  try {
+    const data = await apiRequest(`/products/admin/${product._id}/approval`, {
+      method: 'PATCH',
+      auth: true,
+      body: {
+        status,
+        approvalNote: status === 'rejected' ? 'Please update the listing details and submit it again.' : '',
+      },
+    })
+    setProducts((current) => current.map((item) => item._id === product._id ? data.product : item))
+    setNotice(data.message)
+  } catch (requestError) {
+    setError(requestError.message)
+  } finally {
+    setIsWorking(false)
+  }
+}
+
+const reviewCategoryRequest = async (request, status) => {
+  setError('')
+  setNotice('')
+  setIsWorking(true)
+  try {
+    const data = await apiRequest(`/products/admin/categories/requests/${request._id}`, {
+      method: 'PATCH',
+      auth: true,
+      body: {
+        status,
+        reviewNote: status === 'rejected' ? 'Please contact the store administrator if you need more details.' : '',
+      },
+    })
+    setCategoryRequests((current) => current.filter((item) => item._id !== request._id))
+    setNotice(data.message)
+    if (status === 'approved') setDepartmentCatalog(await getProductCategories())
+  } catch (requestError) {
+    setError(requestError.message)
+  } finally {
+    setIsWorking(false)
+  }
+}
+
 const productColorOptions = [
   { name: 'Black', hex: '#252525' },
   { name: 'White', hex: '#F7F5EF' },
@@ -222,6 +267,7 @@ const AdminDashboard = () => {
   const [products, setProducts] = useState([])
   const [departmentCatalog, setDepartmentCatalog] = useState([])
   const [departmentCatalogLoading, setDepartmentCatalogLoading] = useState(true)
+  const [categoryRequests, setCategoryRequests] = useState([])
   const [users, setUsers] = useState([])
   const [archivedUsers, setArchivedUsers] = useState([])
   const [orders, setOrders] = useState([])
@@ -232,6 +278,7 @@ const AdminDashboard = () => {
   const [openComplaintIds, setOpenComplaintIds] = useState({})
   const [complaintLoading, setComplaintLoading] = useState(false)
   const [complaintWorkingId, setComplaintWorkingId] = useState('')
+  const [pendingComplaintCount, setPendingComplaintCount] = useState(0)
   const [marketplaceSettlements, setMarketplaceSettlements] = useState([])
   const [settlementLoading, setSettlementLoading] = useState(false)
   const [settlementSaving, setSettlementSaving] = useState(false)
@@ -306,9 +353,11 @@ const AdminDashboard = () => {
       )),
     }))
   }
-  const activeCouponProducts = products.filter((product) => product.isActive)
+  const activeCouponProducts = products.filter((product) => (
+    product.isActive && !['pending', 'rejected'].includes(product.approvalStatus)
+  ))
   const activeSupplierProducts = useMemo(
-    () => products.filter((product) => product.isActive),
+    () => products.filter((product) => product.isActive && !['pending', 'rejected'].includes(product.approvalStatus)),
     [products],
   )
   const filteredCouponProducts = activeCouponProducts.filter((product) =>
@@ -376,6 +425,46 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     let active = true
+    const refreshCategoryRequests = () => {
+      if (document.visibilityState !== 'visible') return
+      apiRequest('/products/admin/categories/requests', { auth: true })
+        .then((items) => {
+          if (active) setCategoryRequests(items)
+        })
+        .catch((requestError) => {
+          if (active) setError(requestError.message)
+        })
+    }
+    refreshCategoryRequests()
+    const timer = window.setInterval(refreshCategoryRequests, 15000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const refreshComplaintCount = () => {
+      if (document.visibilityState !== 'visible') return
+      apiRequest('/admin/complaints/count', { auth: true })
+        .then(({ count }) => {
+          if (active) setPendingComplaintCount(count)
+        })
+        .catch((requestError) => {
+          if (active) setError(requestError.message)
+        })
+    }
+    refreshComplaintCount()
+    const timer = window.setInterval(refreshComplaintCount, 15000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
     getProductCategories()
       .then((items) => {
         if (active) setDepartmentCatalog(items)
@@ -420,8 +509,14 @@ const AdminDashboard = () => {
   }, [])
 
   const lowStockProducts = products.filter((product) => (
-    product.isActive && product.stock <= LOW_STOCK_THRESHOLD
+    product.isActive
+    && !['pending', 'rejected'].includes(product.approvalStatus)
+    && product.stock <= LOW_STOCK_THRESHOLD
   ))
+  const pendingProductCount = products.filter((product) => (
+    product.seller && product.approvalStatus === 'pending'
+  )).length
+  const approvalCount = pendingProductCount + categoryRequests.length
   const activeDepartment = departmentCatalog.find(({ slug }) => slug === form.department)
   const overviewRevenueMax = Math.max(0, ...(overviewSales?.days || []).map(({ revenue }) => revenue))
   const overviewSalesPoints = useMemo(() => {
@@ -472,7 +567,7 @@ const AdminDashboard = () => {
     suppliers: 'Supplier purchases',
     orders: 'Orders',
     settlements: 'Seller settlements',
-    customers: 'Customers & activity',
+    customers: 'Customers & sellers',
     archived: 'Archived customers',
     complaints: 'Customer complaints',
     contact: 'Contact & payment details',
@@ -1262,7 +1357,7 @@ const AdminDashboard = () => {
     { key: 'settlements', label: 'Seller settlements', icon: CircleDollarSign },
     { key: 'complaints', label: 'Complaints', icon: MessageCircle },
     { key: 'reviews', label: 'Customer reviews', icon: Star },
-    { key: 'customers', label: 'Customers & activity', icon: Users },
+    { key: 'customers', label: 'Customers & sellers', icon: Users },
     { key: 'archived', label: 'Archived customers', icon: Archive },
     { key: 'contact', label: 'Contact details', icon: Contact },
   ]
@@ -1295,8 +1390,9 @@ const AdminDashboard = () => {
               <Icon size={18} /><span>{label}</span>
               {key === 'orders' && overview?.stats?.orders > 0 && <small>{overview.stats.orders}</small>}
               {key === 'products' && lowStockProducts.length > 0 && <small className="low-stock-count">{lowStockProducts.length}</small>}
+              {key === 'products' && approvalCount > 0 && <small className="approval-count">{approvalCount}</small>}
               {key === 'archived' && archivedUsers.length > 0 && <small>{archivedUsers.length}</small>}
-              {key === 'complaints' && complaints.filter(({ status }) => status === 'received').length > 0 && <small>{complaints.filter(({ status }) => status === 'received').length}</small>}
+              {key === 'complaints' && pendingComplaintCount > 0 && <small>{pendingComplaintCount}</small>}
             </button>
           ))}
         </nav>
@@ -1440,14 +1536,42 @@ const AdminDashboard = () => {
           {!loading && activeSection === 'products' && (
             <section className="admin-panel full-panel">
               <div className="panel-heading"><div><span className="eyebrow">Your catalog</span><h2>Manage products</h2></div><button className="primary-button compact-button" type="button" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor()}><Plus size={16} /> Add product</button></div>
+              {categoryRequests.length > 0 && (
+                <section className="category-review-queue" aria-label="Pending seller category approvals">
+                  <div className="panel-heading"><div><span className="eyebrow">Seller requests</span><h3>Category approvals</h3></div><span className="panel-count">{categoryRequests.length} pending</span></div>
+                  {categoryRequests.map((request) => (
+                    <article className="category-review-item" key={request._id}>
+                      <div>
+                        <strong>{request.departmentName} / {request.subcategoryName}</strong>
+                        <small>{request.seller?.name || 'Seller'} · {request.seller?.email || 'No email'} · {formatDate(request.createdAt)}</small>
+                      </div>
+                      <div className="table-actions">
+                        <button type="button" className="small-action" disabled={isWorking} onClick={() => reviewCategoryRequest(request, 'approved')}>Approve</button>
+                        <button type="button" className="small-action danger" disabled={isWorking} onClick={() => reviewCategoryRequest(request, 'rejected')}>Reject</button>
+                      </div>
+                    </article>
+                  ))}
+                </section>
+              )}
               <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Product</th><th>Department / subcategory</th><th>Seller</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
                 {products.map((product) => <tr className="admin-product-row" key={product._id}>
                   <td><div className="admin-product-cell"><img src={resolveMediaUrl(product.imageUrl)} alt="" /><span><strong>{product.name}</strong><small>{product.brand}</small></span></div></td>
                   <td>{departmentCatalog.find(({ slug }) => slug === product.department)?.name || product.department}<small className="table-subline">{product.category}</small></td>
-                  <td>{product.seller?.name || 'Dhaaga Studio'}<small className="table-subline">{product.seller?.email || 'Store-owned listing'}</small></td>
+                  <td>{product.seller?.name || 'Dhaaga Studio'}<small className="table-subline">{product.seller ? `Code ${product.seller.accountCode || 3} · ${product.seller.email}` : 'Store-owned listing'}</small></td>
                   <td>{formatPrice(product.price)}{product.isHotSale && <small className="sale-admin-note">{Date.parse(product.saleStartsAt || '') > saleNow ? `Scheduled · ${product.saleDiscountPercent}% off` : Date.parse(product.saleEndsAt || '') > saleNow ? `Hot Sale · ${product.saleDiscountPercent}% off · ${formatPrice(product.price * (100 - product.saleDiscountPercent) / 100)}` : 'Hot Sale ended'}</small>}</td><td><span className={product.isActive && product.stock <= LOW_STOCK_THRESHOLD ? 'stock-quantity low' : 'stock-quantity'}>{product.stock}</span>{product.isActive && product.stock <= LOW_STOCK_THRESHOLD && <small className="stock-warning-label">Restock soon</small>}</td>
-                  <td><span className={product.isActive ? 'status-pill status-delivered' : 'status-pill status-cancelled'}>{product.isActive ? 'Live' : 'Hidden'}</span></td>
-                  <td><div className="table-actions product-row-actions"><button type="button" className="small-action" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor(product)}><Pencil size={13} aria-hidden="true" /><span>Edit</span></button>{product.isActive && <button type="button" className="small-action danger" onClick={() => archiveProduct(product)}><Archive size={14} aria-hidden="true" /><span>Hide</span></button>}</div></td>
+                  <td>
+                    <span className={product.approvalStatus === 'pending' ? 'status-pill status-pending' : product.approvalStatus === 'rejected' ? 'status-pill status-cancelled' : product.isActive ? 'status-pill status-delivered' : 'status-pill status-cancelled'}>
+                      {product.approvalStatus === 'pending' ? 'Awaiting approval' : product.approvalStatus === 'rejected' ? 'Rejected' : product.isActive ? 'Live' : 'Hidden'}
+                    </span>
+                    {product.approvalNote && <small className="table-subline">{product.approvalNote}</small>}
+                  </td>
+                  <td><div className="table-actions product-row-actions">
+                    {product.seller && product.approvalStatus === 'pending' && <>
+                      <button type="button" className="small-action" disabled={isWorking} onClick={() => reviewProduct(product, 'approved')}>Approve</button>
+                      <button type="button" className="small-action danger" disabled={isWorking} onClick={() => reviewProduct(product, 'rejected')}>Reject</button>
+                    </>}
+                    <button type="button" className="small-action" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor(product)}><Pencil size={13} aria-hidden="true" /><span>Edit</span></button>{product.isActive && <button type="button" className="small-action danger" onClick={() => archiveProduct(product)}><Archive size={14} aria-hidden="true" /><span>Hide</span></button>}
+                  </div></td>
                 </tr>)}
                 {products.length === 0 && <tr><td className="table-empty" colSpan="7">No products in your catalog yet.</td></tr>}
               </tbody></table></div>
@@ -1577,7 +1701,7 @@ const AdminDashboard = () => {
               {purchaseLoading ? <div className="contact-settings-loading"><AppLoader label="Loading supplier ledger" /></div> : (
                 <div className="admin-table-wrap"><table className="admin-table supplier-ledger-table"><thead><tr><th>Supplier / date</th><th>Purchased items</th><th>Total</th><th>Paid</th><th>Balance due</th><th>Payment history</th><th>Action</th></tr></thead><tbody>
                   {supplierPurchases.map((purchase) => <tr key={purchase._id}>
-                    <td><strong>{purchase.supplierName}</strong><small className="table-subline">{purchase.invoiceNumber || 'No invoice'} · {formatDate(purchase.purchasedAt)}</small></td>
+                    <td><strong>{purchase.supplierName}</strong><small className="table-subline">{purchase.seller ? `Seller: ${purchase.seller.name} · Code ${purchase.seller.accountCode || 3}` : 'Store-owned stock'}</small><small className="table-subline">{purchase.invoiceNumber || 'No invoice'} · {formatDate(purchase.purchasedAt)}</small></td>
                     <td>{purchase.items.map((item, index) => <span className="supplier-purchased-item" key={`${purchase._id}-${index}`}>{item.productName || item.product?.name || 'Product'} × {item.quantity} <small>{formatPrice(item.lineTotal)}</small></span>)}</td>
                     <td>{formatPrice(purchase.total)}</td><td>{formatPrice(purchase.amountPaid)}</td><td><strong className={purchase.balanceDue > 0 ? 'supplier-balance-due' : 'supplier-paid'}>{formatPrice(purchase.balanceDue)}</strong></td>
                     <td>{purchase.payments?.length ? purchase.payments.map((payment, index) => <small className="supplier-payment-line" key={`${purchase._id}-payment-${index}`}>{formatPrice(payment.amount)} · {payment.method} · {formatDate(payment.paidAt)}</small>) : <small className="table-subline">No payments yet</small>}</td>
@@ -1836,7 +1960,7 @@ const AdminDashboard = () => {
               <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Delivery</th><th>Total</th><th>Payment</th><th>Placed</th><th>Status</th></tr></thead><tbody>
                 {orders.map((order) => <tr key={order._id}>
                   <td><strong>{order.orderNumber}</strong></td>
-                  <td>{order.user?.name || 'Account removed'}<small className="table-subline">{order.user?.email}</small></td>
+                  <td>{order.user?.name || 'Account removed'}<small className="table-subline">{order.user?.email}</small><small className="table-subline">Customer ID: {order.user?._id?.toString() || 'Account removed'}</small></td>
                   <td>{order.items.map((item) => `${item.name}${item.color?.name ? ` · Color: ${item.color.name}` : ''}${item.size ? ` · Size: ${item.size}` : ''} × ${item.quantity}`).join(', ')}</td>
                   <td><details className="order-delivery-details"><summary>{order.shippingAddress.city}, {order.shippingAddress.postalCode || 'Postal code not supplied'}</summary><div><span>{order.shippingAddress.fullName}</span><span>{order.shippingAddress.address}</span><span>{order.shippingAddress.phone}</span></div></details></td>
                   <td>{formatPrice(order.total, order.currency || 'USD')}</td>
@@ -2048,10 +2172,11 @@ const AdminDashboard = () => {
 
           {!loading && activeSection === 'customers' && (
             <section className="admin-panel full-panel">
-              <div className="panel-heading"><div><span className="eyebrow">Customer accounts</span><h2>Login activity & account controls</h2></div><span className="panel-count">{users.length} accounts</span></div>
-              <div className="admin-table-wrap"><table className="admin-table customer-management-table"><thead><tr><th>Customer</th><th>Status</th><th>Joined</th><th>Last login</th><th>Login history</th><th>Actions</th></tr></thead><tbody>
+              <div className="panel-heading"><div><span className="eyebrow">Customer & seller accounts</span><h2>Login activity & account controls</h2></div><span className="panel-count">{users.length} accounts</span></div>
+              <div className="admin-table-wrap"><table className="admin-table customer-management-table"><thead><tr><th>Account</th><th>Type / code</th><th>Status</th><th>Joined</th><th>Last login</th><th>Login history</th><th>Actions</th></tr></thead><tbody>
                 {users.map((customer) => <tr key={customer._id}>
                   <td><strong>{customer.name}</strong><small className="table-subline">{customer.email}</small><small className="table-subline">{customer.username ? `@${customer.username}` : 'No username'}{customer.phoneNumber ? ` · ${customer.phoneNumber}` : ''}</small></td>
+                  <td><strong>{customer.accountType === 'seller' ? 'Seller / Supplier' : 'Customer'}</strong><small className="table-subline">Code {customer.accountCode || (customer.accountType === 'seller' ? 3 : 2)}</small></td>
                   <td><span className={customer.isActive === false ? 'status-pill status-cancelled' : 'status-pill status-delivered'}>{customer.isActive === false ? 'Inactive' : 'Active'}</span></td>
                   <td>{new Date(customer.createdAt).toLocaleDateString()}</td>
                   <td>{formatDate(customer.lastLoginAt)}</td>

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import productDepartments from '../data/productDepartments.js';
+import { getApprovedProductDepartments } from '../services/productCategories.js';
 import { createProductSaleHistoryEntry, recordProductSaleChange } from '../services/productSales.js';
 
 const slugify = (value) => value
@@ -99,7 +100,7 @@ export const readProductImages = (value, existingImages = []) => {
   return { value: normalizedImages };
 };
 
-export const readProduct = (body = {}, existingProduct = null) => {
+export const readProduct = (body = {}, existingProduct = null, departments = productDepartments) => {
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const description = typeof body.description === 'string' ? body.description.trim() : '';
   const departmentSlug = typeof body.department === 'string'
@@ -121,7 +122,7 @@ export const readProduct = (body = {}, existingProduct = null) => {
   const saleDurationHours = body.saleDurationHours === '' || body.saleDurationHours == null
     ? null
     : Number(body.saleDurationHours);
-  const department = productDepartments.find(({ slug }) => slug === departmentSlug);
+  const department = departments.find(({ slug }) => slug === departmentSlug);
   const productColors = readProductColors(body.colors, existingProduct?.colors || []);
   const productSizes = readProductSizes(body.sizes, existingProduct?.sizes || []);
   const productImages = readProductImages(body.images, existingProduct?.images || []);
@@ -215,13 +216,17 @@ export const uploadProductImage = (req, res) => {
   });
 };
 
-export const getProductCategories = (_req, res) => (
-  res.status(200).json(productDepartments)
-);
+export const getProductCategories = async (_req, res, next) => {
+  try {
+    return res.status(200).json(await getApprovedProductDepartments());
+  } catch (error) {
+    return next(error);
+  }
+};
 
 export const getProducts = async (req, res, next) => {
   try {
-    const filter = { isActive: true };
+    const filter = { isActive: true, approvalStatus: { $nin: ['pending', 'rejected'] } };
     const department = typeof req.query.department === 'string' ? req.query.department.trim() : '';
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
@@ -259,9 +264,10 @@ export const getProducts = async (req, res, next) => {
 
 export const getProductBySlug = async (req, res, next) => {
   try {
-    let product = await Product.findOne({ slug: req.params.slug, isActive: true }).select('-seller').lean();
+    const publicProductFilter = { isActive: true, approvalStatus: { $nin: ['pending', 'rejected'] } };
+    let product = await Product.findOne({ slug: req.params.slug, ...publicProductFilter }).select('-seller').lean();
     if (!product && mongoose.isValidObjectId(req.params.slug)) {
-      product = await Product.findOne({ _id: req.params.slug, isActive: true }).select('-seller').lean();
+      product = await Product.findOne({ _id: req.params.slug, ...publicProductFilter }).select('-seller').lean();
     }
     if (!product) return res.status(404).json({ message: 'Product not found.' });
     return res.status(200).json(product);
@@ -273,7 +279,7 @@ export const getProductBySlug = async (req, res, next) => {
 export const getAdminProducts = async (_req, res, next) => {
   try {
     const products = await Product.find({ department: { $exists: true } })
-      .populate('seller', 'name email')
+      .populate('seller', 'name email accountCode')
       .sort({ updatedAt: -1 })
       .lean();
     return res.status(200).json(products);
@@ -284,7 +290,8 @@ export const getAdminProducts = async (_req, res, next) => {
 
 export const createProduct = async (req, res, next) => {
   try {
-    const result = readProduct(req.body);
+    const departments = await getApprovedProductDepartments();
+    const result = readProduct(req.body, null, departments);
     if (result.error) return res.status(400).json({ message: result.error });
 
     const product = await Product.create({
@@ -310,7 +317,8 @@ export const updateProduct = async (req, res, next) => {
     const product = await Product.findById(req.params.id).select('+saleHistory');
     if (!product) return res.status(404).json({ message: 'Product not found.' });
 
-    const result = readProduct(req.body, product);
+    const departments = await getApprovedProductDepartments();
+    const result = readProduct(req.body, product, departments);
     if (result.error) return res.status(400).json({ message: result.error });
 
     recordProductSaleChange(product, result.value, new Date());
@@ -321,6 +329,41 @@ export const updateProduct = async (req, res, next) => {
     return res.status(200).json({ message: 'Product updated successfully.', product: productResponse });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ message: 'A product with this name already exists.' });
+    return next(error);
+  }
+};
+
+export const reviewSellerProduct = async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: 'Select a valid product.' });
+  }
+  const status = req.body?.status;
+  const approvalNote = typeof req.body?.approvalNote === 'string' ? req.body.approvalNote.trim() : '';
+  if (!['approved', 'rejected'].includes(status)) {
+    return res.status(400).json({ message: 'Choose approve or reject for this listing.' });
+  }
+  if (approvalNote.length > 500) {
+    return res.status(400).json({ message: 'Review notes must be 500 characters or fewer.' });
+  }
+  try {
+    const product = await Product.findOne({
+      _id: req.params.id,
+      seller: { $ne: null },
+      approvalStatus: 'pending',
+    }).populate('seller', 'name email accountCode isActive isArchived');
+    if (!product) return res.status(404).json({ message: 'This seller listing is no longer awaiting review.' });
+    if (status === 'approved' && (!product.seller?.isActive || product.seller?.isArchived)) {
+      return res.status(409).json({ message: 'This seller account is inactive and its listing cannot be published.' });
+    }
+    product.approvalStatus = status;
+    product.approvalNote = approvalNote;
+    product.isActive = status === 'approved';
+    await product.save();
+    return res.status(200).json({
+      message: status === 'approved' ? 'Seller product approved and published.' : 'Seller product rejected.',
+      product,
+    });
+  } catch (error) {
     return next(error);
   }
 };

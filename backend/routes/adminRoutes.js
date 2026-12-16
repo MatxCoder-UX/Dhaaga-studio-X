@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getAdminOverview, getDailySalesReport, testAdminEmail } from '../controllers/adminController.js';
 import {
   getAdminComplaints,
+  getAdminComplaintCount,
   sendComplaintReply,
   updateComplaintStatus,
 } from '../controllers/complaintController.js';
@@ -21,6 +22,7 @@ router.post('/purchases', requireAuth, requireAdmin, createSupplierPurchase);
 router.post('/purchases/:id/payments', requireAuth, requireAdmin, addSupplierPayment);
 router.post('/email/test', requireAuth, requireAdmin, testAdminEmail);
 router.get('/complaints', requireAuth, requireAdmin, getAdminComplaints);
+router.get('/complaints/count', requireAuth, requireAdmin, getAdminComplaintCount);
 router.patch('/complaints/:id/status', requireAuth, requireAdmin, updateComplaintStatus);
 router.post('/complaints/:id/replies', requireAuth, requireAdmin, sendComplaintReply);
 

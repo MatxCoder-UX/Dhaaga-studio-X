@@ -6,10 +6,12 @@ const toCents = (amount) => Math.round((amount + Number.EPSILON) * 100);
 const fromCents = (cents) => Math.round(cents) / 100;
 const paymentMethods = ['cash', 'bank', 'easypaisa', 'jazzcash', 'other'];
 
-const rollbackStock = async (updates) => {
+const rollbackStock = async (updates, sellerId = null) => {
   while (updates.length) {
     const { productId, quantity } = updates[updates.length - 1];
-    const result = await Product.updateOne({ _id: productId }, { $inc: { stock: -quantity } });
+    const filter = { _id: productId };
+    if (sellerId) filter.seller = sellerId;
+    const result = await Product.updateOne(filter, { $inc: { stock: -quantity } });
     if (result.modifiedCount !== 1) {
       throw new Error(`Supplier purchase inventory rollback was incomplete for product ${productId}.`);
     }
@@ -48,11 +50,13 @@ const serializePurchase = (purchase) => ({
   balanceDue: fromCents(toCents(purchase.total) - toCents(purchase.amountPaid)),
 });
 
-export const getSupplierPurchases = async (_req, res, next) => {
+export const getSupplierPurchases = async (req, res, next) => {
   try {
-    const purchases = await SupplierPurchase.find()
+    const filter = req.user.role === 'admin' ? {} : { seller: req.user._id };
+    const purchases = await SupplierPurchase.find(filter)
       .sort({ purchasedAt: -1, createdAt: -1 })
       .populate('items.product', 'name slug')
+      .populate('seller', 'name email accountCode')
       .lean();
     return res.status(200).json(purchases.map(serializePurchase));
   } catch (error) {
@@ -62,6 +66,7 @@ export const getSupplierPurchases = async (_req, res, next) => {
 
 export const createSupplierPurchase = async (req, res, next) => {
   const appliedStockUpdates = [];
+  const sellerId = req.user.role === 'admin' ? null : req.user._id;
   try {
     const body = req.body || {};
     const supplierName = typeof body.supplierName === 'string' ? body.supplierName.trim() : '';
@@ -91,7 +96,9 @@ export const createSupplierPurchase = async (req, res, next) => {
       return res.status(400).json({ message: 'Enter a valid purchase date.' });
     }
     const productIds = itemsResult.value.map(({ productId }) => productId);
-    const products = await Product.find({ _id: { $in: productIds } }).select('name').lean();
+    const productFilter = { _id: { $in: productIds } };
+    if (sellerId) productFilter.seller = sellerId;
+    const products = await Product.find(productFilter).select('name').lean();
     if (products.length !== productIds.length) {
       return res.status(404).json({ message: 'One or more selected products could not be found.' });
     }
@@ -113,9 +120,11 @@ export const createSupplierPurchase = async (req, res, next) => {
     }
 
     for (const { productId, quantity } of itemsResult.value) {
-      const stockResult = await Product.updateOne({ _id: productId }, { $inc: { stock: quantity } });
+      const stockFilter = { _id: productId };
+      if (sellerId) stockFilter.seller = sellerId;
+      const stockResult = await Product.updateOne(stockFilter, { $inc: { stock: quantity } });
       if (stockResult.modifiedCount !== 1) {
-        await rollbackStock(appliedStockUpdates);
+        await rollbackStock(appliedStockUpdates, sellerId);
         appliedStockUpdates.length = 0;
         return res.status(409).json({ message: 'Inventory changed while saving. Refresh products and try again.' });
       }
@@ -126,6 +135,7 @@ export const createSupplierPurchase = async (req, res, next) => {
       ? [{ amount: fromCents(amountPaidCents), paidAt: new Date(), method: paymentMethod, reference: paymentReference }]
       : [];
     const purchase = await SupplierPurchase.create({
+      seller: sellerId,
       supplierName,
       supplierPhone,
       supplierEmail,
@@ -145,7 +155,7 @@ export const createSupplierPurchase = async (req, res, next) => {
   } catch (error) {
     if (appliedStockUpdates.length) {
       try {
-        await rollbackStock(appliedStockUpdates);
+        await rollbackStock(appliedStockUpdates, sellerId);
       } catch (rollbackError) {
         console.error('Unable to roll back supplier purchase inventory:', rollbackError);
       }
@@ -166,14 +176,18 @@ export const addSupplierPayment = async (req, res, next) => {
     if (!['cash', 'bank', 'easypaisa', 'jazzcash', 'other'].includes(method)) {
       return res.status(400).json({ message: 'Choose a valid payment method.' });
     }
-    const purchase = await SupplierPurchase.findById(req.params.id).lean();
+    const purchaseFilter = { _id: req.params.id };
+    if (req.user.role !== 'admin') purchaseFilter.seller = req.user._id;
+    const purchase = await SupplierPurchase.findOne(purchaseFilter).lean();
     if (!purchase) return res.status(404).json({ message: 'Supplier purchase not found.' });
     const nextAmountPaidCents = toCents(purchase.amountPaid) + amountCents;
     if (nextAmountPaidCents > toCents(purchase.total)) {
       return res.status(400).json({ message: 'Payment cannot exceed the remaining balance.' });
     }
+    const updateFilter = { _id: purchase._id, amountPaid: purchase.amountPaid };
+    if (req.user.role !== 'admin') updateFilter.seller = req.user._id;
     const updatedPurchase = await SupplierPurchase.findOneAndUpdate(
-      { _id: purchase._id, amountPaid: purchase.amountPaid },
+      updateFilter,
       {
         $inc: { amountPaid: fromCents(amountCents) },
         $push: {

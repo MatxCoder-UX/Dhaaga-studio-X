@@ -34,6 +34,7 @@ export const parseCouponDetails = async (body = {}, sellerId = null) => {
       _id: { $in: productIds },
       isActive: true,
       ...(sellerId ? { seller: sellerId } : {}),
+      ...(sellerId ? { approvalStatus: { $nin: ['pending', 'rejected'] } } : {}),
     });
     if (activeProductCount !== productIds.length) {
       return {

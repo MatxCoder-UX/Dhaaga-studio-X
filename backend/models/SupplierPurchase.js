@@ -23,6 +23,7 @@ const paymentSchema = new mongoose.Schema(
 
 const supplierPurchaseSchema = new mongoose.Schema(
   {
+    seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     supplierName: { type: String, required: true, trim: true, maxlength: 120 },
     supplierPhone: { type: String, trim: true, maxlength: 30, default: '' },
     supplierEmail: { type: String, lowercase: true, trim: true, maxlength: 254, default: '' },

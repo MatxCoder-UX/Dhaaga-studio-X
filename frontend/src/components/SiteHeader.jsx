@@ -253,11 +253,17 @@ const SiteHeader = () => {
                 <div className="account-dropdown">
                   <div className="account-dropdown-user">
                     <span className="account-avatar">{user.avatarUrl ? <img src={resolveMediaUrl(user.avatarUrl)} alt="" /> : user.name?.slice(0, 1).toUpperCase()}</span>
-                    <strong>{user.name}</strong><small>{user.email}</small><span>{user.role === 'admin' ? 'Administrator' : 'Customer'}</span>
+                    <strong>{user.name}</strong><small>{user.email}</small><span>
+                      {user.role === 'admin'
+                        ? 'Administrator · Code 1'
+                        : user.accountType === 'seller'
+                          ? 'Seller / Supplier · Code 3'
+                          : 'Customer · Code 2'}
+                    </span>
                   </div>
                   <Link to="/settings/profile" onClick={closeMenus}><Settings size={15} /> Profile settings</Link>
                   <Link to="/orders" onClick={closeMenus}><ShoppingBag size={15} /> My orders</Link>
-                  <Link to="/seller" onClick={closeMenus}><Package size={15} /> Seller dashboard</Link>
+                  {user.role !== 'admin' && user.accountType === 'seller' && <Link to="/seller" onClick={closeMenus}><Package size={15} /> Seller dashboard</Link>}
                   {user.role === 'admin' && <Link to="/admin" onClick={closeMenus}><ShieldCheck size={15} /> Admin dashboard</Link>}
                   <button className="account-signout" type="button" onClick={signOut}><LogOut size={15} /> Sign out</button>
                 </div>
