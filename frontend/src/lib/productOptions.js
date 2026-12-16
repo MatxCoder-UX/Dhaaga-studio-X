@@ -1,0 +1,17 @@
+export const productColorOptions = [
+  { name: 'Black', hex: '#252525' },
+  { name: 'White', hex: '#F7F5EF' },
+  { name: 'Navy', hex: '#273653' },
+  { name: 'Blue', hex: '#3977A8' },
+  { name: 'Red', hex: '#B44943' },
+  { name: 'Maroon', hex: '#743A46' },
+  { name: 'Green', hex: '#5D765A' },
+  { name: 'Olive', hex: '#82804B' },
+  { name: 'Beige', hex: '#D8C6A7' },
+  { name: 'Brown', hex: '#805B43' },
+  { name: 'Grey', hex: '#888A88' },
+  { name: 'Pink', hex: '#D695A1' },
+  { name: 'Yellow', hex: '#E1B94D' },
+  { name: 'Orange', hex: '#D47C43' },
+  { name: 'Purple', hex: '#78618C' },
+]

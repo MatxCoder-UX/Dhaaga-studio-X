@@ -10,11 +10,14 @@ import {
   Package,
   Pencil,
   Plus,
+  Search,
+  Trash2,
   Truck,
 } from 'lucide-react'
 import ImageCropUploader from '../components/ImageCropUploader'
 import StoreLayout from '../components/StoreLayout'
 import { apiRequest, formatPrice, getProductCategories, resolveMediaUrl } from '../lib/api'
+import { productColorOptions } from '../lib/productOptions'
 
 const emptyProduct = {
   name: '',
@@ -25,9 +28,12 @@ const emptyProduct = {
   features: '',
   uses: '',
   material: '',
+  dimensions: '',
   careInstructions: '',
+  colors: [],
   sizes: '',
   imageUrl: '',
+  images: [],
   price: '',
   compareAtPrice: '',
   stock: '',
@@ -54,9 +60,7 @@ const createEmptyPurchaseForm = () => {
     supplierEmail: '',
     invoiceNumber: '',
     purchasedAt: date.toISOString().slice(0, 16),
-    productId: '',
-    quantity: '1',
-    unitCost: '',
+    items: [{ productId: '', quantity: '1', unitCost: '', productSearch: '', productSearchOpen: false }],
     amountPaid: '0',
     paymentMethod: 'cash',
     paymentReference: '',
@@ -83,6 +87,7 @@ const SellerDashboard = () => {
   const [couponForm, setCouponForm] = useState({ code: '', discountPercent: '', productIds: [], expiresAt: '' })
   const [categoryForm, setCategoryForm] = useState({ departmentName: '', subcategoryName: '' })
   const [purchaseForm, setPurchaseForm] = useState(createEmptyPurchaseForm)
+  const [productSearch, setProductSearch] = useState('')
   const [paymentPurchase, setPaymentPurchase] = useState(null)
   const [supplierPayment, setSupplierPayment] = useState({ amount: '', method: 'cash', reference: '' })
 
@@ -135,10 +140,14 @@ const SellerDashboard = () => {
     () => departments.find(({ slug }) => slug === form.department),
     [departments, form.department],
   )
-  const activeProducts = (dashboard?.products || []).filter((product) => (
-    product.isActive && !['pending', 'rejected'].includes(product.approvalStatus)
-  ))
+  const couponProducts = (dashboard?.products || []).filter((product) => product.approvalStatus !== 'rejected')
   const availablePurchaseProducts = dashboard?.products || []
+  const displayedProducts = (dashboard?.products || []).filter((product) => {
+    const query = productSearch.trim().toLowerCase()
+    return !query || `${product.name} ${product.brand || ''} ${product.category || ''} ${product.department || ''} ${product.approvalStatus || ''}`
+      .toLowerCase()
+      .includes(query)
+  })
   const supplierBalanceDue = purchases.reduce((sum, purchase) => sum + Number(purchase.balanceDue || 0), 0)
 
   const toLocalDateTimeValue = (value) => {
@@ -161,9 +170,16 @@ const SellerDashboard = () => {
       features: (product.features || []).join('\n'),
       uses: (product.uses || []).join('\n'),
       material: product.material || '',
+      dimensions: product.dimensions || '',
       careInstructions: product.careInstructions || '',
+      colors: (product.colors || []).map((color) => ({
+        name: color.name,
+        hex: color.hex,
+        isAvailable: color.isAvailable !== false,
+      })),
       sizes: (product.sizes || []).join('\n'),
       imageUrl: product.imageUrl || '',
+      images: Array.isArray(product.images) ? [...product.images] : [],
       price: String(product.price ?? ''),
       compareAtPrice: product.compareAtPrice ? String(product.compareAtPrice) : '',
       stock: String(product.stock ?? ''),
@@ -207,6 +223,7 @@ const SellerDashboard = () => {
           price: Number(form.price),
           compareAtPrice: form.compareAtPrice ? Number(form.compareAtPrice) : 0,
           stock: Number(form.stock),
+          images: form.images,
           saleDiscountPercent: form.isHotSale ? Number(form.saleDiscountPercent) : 0,
           saleStartsAt: form.isHotSale ? new Date(form.saleStartsAt).toISOString() : '',
           saleEndsAt: form.isHotSale ? new Date(form.saleEndsAt).toISOString() : '',
@@ -237,6 +254,11 @@ const SellerDashboard = () => {
 
   const submitCoupon = async (event) => {
     event.preventDefault()
+    if (!couponForm.productIds.length) {
+      setError('Select at least one of your products for this coupon.')
+      setNotice('')
+      return
+    }
     setSaving(true)
     setError('')
     setNotice('')
@@ -283,6 +305,11 @@ const SellerDashboard = () => {
 
   const submitSupplierPurchase = async (event) => {
     event.preventDefault()
+    if (purchaseForm.items.some((item) => !item.productId)) {
+      setError('Choose an existing product from the search results for every purchase item.')
+      setNotice('')
+      return
+    }
     setPurchaseSaving(true)
     setError('')
     setNotice('')
@@ -294,11 +321,11 @@ const SellerDashboard = () => {
           ...purchaseForm,
           purchasedAt: new Date(purchaseForm.purchasedAt).toISOString(),
           amountPaid: Number(purchaseForm.amountPaid),
-          items: [{
-            productId: purchaseForm.productId,
-            quantity: Number(purchaseForm.quantity),
-            unitCost: Number(purchaseForm.unitCost),
-          }],
+          items: purchaseForm.items.map((item) => ({
+            productId: item.productId,
+            quantity: Number(item.quantity),
+            unitCost: Number(item.unitCost),
+          })),
         },
       })
       setNotice(result.message)
@@ -309,6 +336,58 @@ const SellerDashboard = () => {
     } finally {
       setPurchaseSaving(false)
     }
+  }
+
+  const updatePurchaseItem = (index, key, value) => {
+    setPurchaseForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) => itemIndex === index
+        ? {
+          ...item,
+          [key]: value,
+          ...(key === 'productSearch' ? { productId: '', productSearchOpen: true } : {}),
+        }
+        : item),
+    }))
+  }
+
+  const selectPurchaseProduct = (index, product) => {
+    setPurchaseForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) => itemIndex === index
+        ? { ...item, productId: product._id, productSearch: product.name, productSearchOpen: false }
+        : item),
+    }))
+  }
+
+  const setPurchaseProductSearchOpen = (index, isOpen) => {
+    setPurchaseForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) => (
+        itemIndex === index ? { ...item, productSearchOpen: isOpen } : item
+      )),
+    }))
+  }
+
+  const toggleProductColor = (option) => {
+    setForm((current) => {
+      const alreadySelected = current.colors.some((color) => color.name === option.name)
+      return {
+        ...current,
+        colors: alreadySelected
+          ? current.colors.filter((color) => color.name !== option.name)
+          : [...current.colors, { ...option, isAvailable: true }],
+      }
+    })
+  }
+
+  const setProductColorAvailability = (colorName, isAvailable) => {
+    setForm((current) => ({
+      ...current,
+      colors: current.colors.map((color) => (
+        color.name === colorName ? { ...color, isAvailable } : color
+      )),
+    }))
   }
 
   const recordSupplierPayment = async (event) => {
@@ -468,8 +547,13 @@ const SellerDashboard = () => {
                 <span>{dashboard.products.length} shown</span>
               </div>
               {dashboard.products.length ? (
-                <div className="seller-product-grid">
-                  {dashboard.products.map((product) => (
+                <>
+                  <label className="seller-product-search">
+                    <Search size={15} aria-hidden="true" />
+                    <input type="search" aria-label="Search your products" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} placeholder="Search your products..." />
+                  </label>
+                  {displayedProducts.length ? <div className="seller-product-grid">
+                  {displayedProducts.map((product) => (
                     <article className="seller-product-card" key={product._id}>
                       <img src={resolveMediaUrl(product.imageUrl)} alt="" />
                       <div className="seller-product-copy">
@@ -498,17 +582,18 @@ const SellerDashboard = () => {
                       </div>
                     </article>
                   ))}
-                </div>
+                  </div> : <p className="seller-muted">No products match that search.</p>}
+                </>
               ) : (
                 <div className="seller-empty"><Package size={22} /><h3>Your catalog starts here</h3><p>Add your first product and submit it for administrator approval.</p></div>
               )}
-              {dashboard.productCount > dashboard.products.length && <p className="seller-list-limit">Showing the latest {dashboard.products.length} of {dashboard.productCount} products.</p>}
+              {!productSearch.trim() && dashboard.productCount > dashboard.products.length && <p className="seller-list-limit">Showing the latest {dashboard.products.length} of {dashboard.productCount} products.</p>}
             </section>
 
             <section className="seller-content-section">
               <div className="seller-section-heading">
                 <div><p className="eyebrow">Product offers</p><h2>Coupons</h2></div>
-                <button type="button" className="secondary-button" onClick={openCouponEditor} disabled={!activeProducts.length}>
+                <button type="button" className="secondary-button" onClick={openCouponEditor} disabled={!couponProducts.length}>
                   <Plus size={14} /> Create coupon
                 </button>
               </div>
@@ -551,12 +636,87 @@ const SellerDashboard = () => {
                   <label>Supplier email<input type="email" maxLength="254" value={purchaseForm.supplierEmail} onChange={(event) => setPurchaseForm({ ...purchaseForm, supplierEmail: event.target.value })} /></label>
                   <label>Invoice number<input maxLength="80" value={purchaseForm.invoiceNumber} onChange={(event) => setPurchaseForm({ ...purchaseForm, invoiceNumber: event.target.value })} /></label>
                   <label>Purchase date<input type="datetime-local" required value={purchaseForm.purchasedAt} onChange={(event) => setPurchaseForm({ ...purchaseForm, purchasedAt: event.target.value })} /></label>
-                  <label>Product<select required value={purchaseForm.productId} onChange={(event) => setPurchaseForm({ ...purchaseForm, productId: event.target.value })}>
-                    <option value="">Choose one of your products</option>
-                    {availablePurchaseProducts.map((product) => <option key={product._id} value={product._id}>{product.name} · current stock {product.stock}</option>)}
-                  </select></label>
-                  <label>Quantity<input type="number" required min="1" max="100000" step="1" value={purchaseForm.quantity} onChange={(event) => setPurchaseForm({ ...purchaseForm, quantity: event.target.value })} /></label>
-                  <label>Unit cost (PKR)<input type="number" required min="0" step="0.01" value={purchaseForm.unitCost} onChange={(event) => setPurchaseForm({ ...purchaseForm, unitCost: event.target.value })} /></label>
+                  <fieldset className="supplier-items-field seller-supplier-items">
+                    <legend>Products purchased</legend>
+                    {purchaseForm.items.map((item, index) => {
+                      const selectedProduct = availablePurchaseProducts.find((product) => product._id === item.productId)
+                      const query = (item.productSearch || '').trim().toLowerCase()
+                      const matchingProducts = query
+                        ? availablePurchaseProducts.filter((product) => (
+                          `${product.name} ${product.brand || ''} ${product.category || ''} ${product.department || ''}`
+                            .toLowerCase()
+                            .includes(query)
+                        )).slice(0, 8)
+                        : []
+                      const resultsId = `seller-supplier-product-results-${index}`
+
+                      return (
+                        <div className="supplier-item-row" key={`seller-supplier-item-${index}`}>
+                          <div className="supplier-product-field">
+                            <label htmlFor={`seller-supplier-product-search-${index}`}>Product</label>
+                            <div
+                              className="supplier-product-picker seller-supplier-product-picker"
+                              onBlur={(event) => {
+                                if (!event.currentTarget.contains(event.relatedTarget)) {
+                                  setPurchaseProductSearchOpen(index, false)
+                                }
+                              }}
+                            >
+                              <Search size={15} aria-hidden="true" />
+                              <input
+                                id={`seller-supplier-product-search-${index}`}
+                                type="search"
+                                required
+                                autoComplete="off"
+                                value={item.productSearch || selectedProduct?.name || ''}
+                                placeholder="Search your products..."
+                                role="combobox"
+                                aria-autocomplete="list"
+                                aria-expanded={item.productSearchOpen}
+                                aria-controls={item.productSearchOpen ? resultsId : undefined}
+                                aria-required="true"
+                                aria-invalid={!item.productId && Boolean(item.productSearch)}
+                                onFocus={() => setPurchaseProductSearchOpen(index, true)}
+                                onChange={(event) => updatePurchaseItem(index, 'productSearch', event.target.value)}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Escape') {
+                                    setPurchaseProductSearchOpen(index, false)
+                                  } else if (event.key === 'Enter' && matchingProducts.length > 0) {
+                                    event.preventDefault()
+                                    selectPurchaseProduct(index, matchingProducts[0])
+                                  }
+                                }}
+                              />
+                              {item.productSearchOpen && (
+                                <div className="supplier-product-results" id={resultsId} role="listbox" aria-label="Matching seller products">
+                                  {!query ? (
+                                    <p>Type a product name to search your catalog.</p>
+                                  ) : matchingProducts.length > 0 ? matchingProducts.map((product) => (
+                                    <button
+                                      type="button"
+                                      role="option"
+                                      aria-selected={product._id === item.productId}
+                                      key={product._id}
+                                      onMouseDown={(event) => event.preventDefault()}
+                                      onClick={() => selectPurchaseProduct(index, product)}
+                                    >
+                                      <span>{product.name}</span>
+                                      <small>Stock {product.stock}</small>
+                                    </button>
+                                  )) : <p>No matching products found.</p>}
+                                </div>
+                              )}
+                            </div>
+                            {!item.productId && item.productSearch && <small className="supplier-product-hint">Choose an existing product from the search results.</small>}
+                          </div>
+                          <label>Quantity<input type="number" required min="1" max="100000" step="1" value={item.quantity} onChange={(event) => updatePurchaseItem(index, 'quantity', event.target.value)} /></label>
+                          <label>Unit cost (PKR)<input type="number" required min="0" max="100000000" step="0.01" value={item.unitCost} onChange={(event) => updatePurchaseItem(index, 'unitCost', event.target.value)} /></label>
+                          {purchaseForm.items.length > 1 && <button className="small-action danger supplier-remove-item" type="button" onClick={() => setPurchaseForm({ ...purchaseForm, items: purchaseForm.items.filter((_, itemIndex) => itemIndex !== index) })} aria-label="Remove purchase item"><Trash2 size={14} /><span>Remove</span></button>}
+                        </div>
+                      )
+                    })}
+                    <button className="text-button supplier-add-item" type="button" onClick={() => setPurchaseForm({ ...purchaseForm, items: [...purchaseForm.items, { productId: '', quantity: '1', unitCost: '', productSearch: '', productSearchOpen: false }] })}><Plus size={14} /> Add another product</button>
+                  </fieldset>
                   <label>Paid now (PKR)<input type="number" required min="0" step="0.01" value={purchaseForm.amountPaid} onChange={(event) => setPurchaseForm({ ...purchaseForm, amountPaid: event.target.value })} /></label>
                   <label>Payment method<select value={purchaseForm.paymentMethod} onChange={(event) => setPurchaseForm({ ...purchaseForm, paymentMethod: event.target.value })}>
                     <option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option><option value="other">Other</option>
@@ -725,10 +885,80 @@ const SellerDashboard = () => {
                   label="Product image"
                   required
                 />
+                <fieldset className="editor-wide product-gallery-editor">
+                  <legend>Additional product images</legend>
+                  <p>Add up to 8 extra angles for your listing.</p>
+                  <div className="product-gallery-editor-list">
+                    {form.images.map((imageUrl, index) => (
+                      <div className="product-gallery-editor-item" key={`seller-gallery-image-${index}`}>
+                        <ImageCropUploader
+                          value={imageUrl}
+                          onChange={(nextImageUrl) => setForm((current) => ({
+                            ...current,
+                            images: current.images.map((image, imageIndex) => imageIndex === index ? nextImageUrl : image),
+                          }))}
+                          uploadPath="/products/seller/image"
+                          label={`Gallery image ${index + 1}`}
+                        />
+                        <button
+                          className="product-gallery-remove"
+                          type="button"
+                          aria-label={`Remove gallery image ${index + 1}`}
+                          onClick={() => setForm((current) => ({
+                            ...current,
+                            images: current.images.filter((_, imageIndex) => imageIndex !== index),
+                          }))}
+                        >
+                          <Trash2 size={15} /> Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    className="secondary-button product-gallery-add"
+                    type="button"
+                    disabled={form.images.length >= 8}
+                    onClick={() => setForm((current) => ({ ...current, images: [...current.images, ''] }))}
+                  >
+                    <Plus size={15} /> Add gallery image
+                  </button>
+                </fieldset>
+                <fieldset className="editor-wide product-color-picker">
+                  <legend>Product colors</legend>
+                  <p>Select the colors offered and set each color’s availability.</p>
+                  <div className="product-color-options">
+                    {productColorOptions.map((option) => {
+                      const selectedColor = form.colors.find((color) => color.name === option.name)
+                      return (
+                        <div className={selectedColor ? 'product-color-option selected' : 'product-color-option'} key={option.name}>
+                          <label className="product-color-choice">
+                            <input type="checkbox" checked={Boolean(selectedColor)} onChange={() => toggleProductColor(option)} />
+                            <span className="admin-color-swatch" style={{ backgroundColor: option.hex }} />
+                            <span>{option.name}</span>
+                          </label>
+                          {selectedColor && (
+                            <label className="product-color-availability">
+                              Availability
+                              <select
+                                value={selectedColor.isAvailable ? 'available' : 'unavailable'}
+                                onChange={(event) => setProductColorAvailability(option.name, event.target.value === 'available')}
+                              >
+                                <option value="available">Available</option>
+                                <option value="unavailable">Not available</option>
+                              </select>
+                            </label>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                </fieldset>
                 <div className="seller-form-row">
                   <label>Sizes, one per line<input value={form.sizes} onChange={(event) => setForm({ ...form, sizes: event.target.value })} placeholder="S, M, L, XL" /></label>
                   <label>Material<input maxLength="250" value={form.material} onChange={(event) => setForm({ ...form, material: event.target.value })} /></label>
                 </div>
+                <label>Ways to use<textarea rows="3" maxLength="2160" value={form.uses} onChange={(event) => setForm({ ...form, uses: event.target.value })} placeholder="One suggested use per line" /></label>
+                <label>Dimensions<input maxLength="250" value={form.dimensions} onChange={(event) => setForm({ ...form, dimensions: event.target.value })} /></label>
                 <label>Features, one per line<textarea rows="3" value={form.features} onChange={(event) => setForm({ ...form, features: event.target.value })} /></label>
                 <label>Care instructions<input maxLength="500" value={form.careInstructions} onChange={(event) => setForm({ ...form, careInstructions: event.target.value })} /></label>
                 {error && <p className="form-error" role="alert">{error}</p>}
@@ -753,8 +983,8 @@ const SellerDashboard = () => {
                 </div>
                 <fieldset className="seller-coupon-products">
                   <legend>Products this coupon applies to</legend>
-                  <p>Select at least one of your currently published products.</p>
-                  {activeProducts.length ? activeProducts.map((product) => (
+                  <p>Choose your products. A coupon can be used after its product is published.</p>
+                  {couponProducts.length ? couponProducts.map((product) => (
                     <label key={product._id}>
                       <input
                         type="checkbox"
@@ -768,12 +998,12 @@ const SellerDashboard = () => {
                       />
                       <span>{product.name}</span>
                     </label>
-                  )) : <p>No published products are available for a coupon.</p>}
+                  )) : <p>Add a product before creating a coupon.</p>}
                 </fieldset>
                 {error && <p className="form-error" role="alert">{error}</p>}
                 <footer>
                   <button className="secondary-button" type="button" disabled={saving} onClick={closeCouponEditor}>Cancel</button>
-                  <button className="primary-button" type="submit" disabled={saving || !activeProducts.length}>{saving ? 'Saving…' : 'Create coupon'}</button>
+                  <button className="primary-button" type="submit" disabled={saving || !couponProducts.length || !couponForm.productIds.length}>{saving ? 'Saving…' : 'Create coupon'}</button>
                 </footer>
               </form>
             </section>

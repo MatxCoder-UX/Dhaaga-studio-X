@@ -32,14 +32,14 @@ export const parseCouponDetails = async (body = {}, sellerId = null) => {
   if (productIds.length) {
     const activeProductCount = await Product.countDocuments({
       _id: { $in: productIds },
-      isActive: true,
-      ...(sellerId ? { seller: sellerId } : {}),
-      ...(sellerId ? { approvalStatus: { $nin: ['pending', 'rejected'] } } : {}),
+      ...(sellerId
+        ? { seller: sellerId, approvalStatus: { $ne: 'rejected' } }
+        : { isActive: true }),
     });
     if (activeProductCount !== productIds.length) {
       return {
         error: sellerId
-          ? 'Coupons can only target your own products that are currently published.'
+          ? 'Coupons can only target your own products that have not been rejected.'
           : 'Coupons can only target products that are currently active.',
       };
     }

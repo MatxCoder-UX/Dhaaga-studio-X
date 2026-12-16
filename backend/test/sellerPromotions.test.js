@@ -52,6 +52,32 @@ test('seller product input rejects a sale that has already ended', () => {
   assert.match(result.error, /end time must be in the future/)
 })
 
+test('seller product input accepts the same color and dimension details as admin listings', () => {
+  const result = readSellerProduct({
+    name: 'Seller Color Tee',
+    description: 'A cotton T-shirt.',
+    department: 'menswear',
+    category: 'T-Shirts',
+    imageUrl: 'https://example.com/color-tee.webp',
+    images: ['https://example.com/color-tee-back.webp'],
+    price: 2500,
+    stock: 5,
+    features: 'Soft cotton\nRelaxed fit',
+    uses: 'Everyday wear',
+    material: 'Cotton',
+    dimensions: 'Length 70 cm',
+    colors: [{ name: 'Navy', hex: '#273653', isAvailable: true }],
+  })
+
+  assert.equal(result.error, undefined)
+  assert.deepEqual(result.value.colors, [{ name: 'Navy', hex: '#273653', isAvailable: true }])
+  assert.deepEqual(result.value.images, ['https://example.com/color-tee-back.webp'])
+  assert.deepEqual(result.value.features, ['Soft cotton', 'Relaxed fit'])
+  assert.deepEqual(result.value.uses, ['Everyday wear'])
+  assert.equal(result.value.material, 'Cotton')
+  assert.equal(result.value.dimensions, 'Length 70 cm')
+})
+
 test('seller coupons must target at least one product', async () => {
   const sellerId = new mongoose.Types.ObjectId()
   const result = await parseCouponDetails({
@@ -63,7 +89,7 @@ test('seller coupons must target at least one product', async () => {
   assert.match(result.error, /at least one/)
 })
 
-test('seller coupons are restricted to their own published products', async () => {
+test('seller coupons can target owned unpublished products but not rejected ones', async () => {
   const sellerId = new mongoose.Types.ObjectId()
   const productId = new mongoose.Types.ObjectId()
   const originalCountDocuments = Product.countDocuments
@@ -85,7 +111,8 @@ test('seller coupons are restricted to their own published products', async () =
     assert.equal(result.error, undefined)
     assert.equal(receivedFilter.seller.toString(), sellerId.toString())
     assert.deepEqual(receivedFilter._id.$in, [productId.toString()])
-    assert.equal(receivedFilter.isActive, true)
+    assert.deepEqual(receivedFilter.approvalStatus, { $ne: 'rejected' })
+    assert.equal(receivedFilter.isActive, undefined)
     assert.equal(result.value.seller.toString(), sellerId.toString())
   } finally {
     Product.countDocuments = originalCountDocuments

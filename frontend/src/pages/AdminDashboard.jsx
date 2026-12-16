@@ -44,6 +44,7 @@ import ImageCropUploader from '../components/ImageCropUploader'
 import useAuth from '../context/useAuth'
 import { apiRequest, formatPrice, getProductCategories, resolveMediaUrl } from '../lib/api'
 import { getWhatsAppUrl } from '../lib/contact'
+import { productColorOptions } from '../lib/productOptions'
 import { formatSaleCountdown, getSaleStatus, useSaleClock } from '../lib/sales'
 
 const emptyProduct = {
@@ -71,69 +72,6 @@ const emptyProduct = {
   saleEndsAt: '',
   isActive: true,
 }
-
-const reviewProduct = async (product, status) => {
-  setError('')
-  setNotice('')
-  setIsWorking(true)
-  try {
-    const data = await apiRequest(`/products/admin/${product._id}/approval`, {
-      method: 'PATCH',
-      auth: true,
-      body: {
-        status,
-        approvalNote: status === 'rejected' ? 'Please update the listing details and submit it again.' : '',
-      },
-    })
-    setProducts((current) => current.map((item) => item._id === product._id ? data.product : item))
-    setNotice(data.message)
-  } catch (requestError) {
-    setError(requestError.message)
-  } finally {
-    setIsWorking(false)
-  }
-}
-
-const reviewCategoryRequest = async (request, status) => {
-  setError('')
-  setNotice('')
-  setIsWorking(true)
-  try {
-    const data = await apiRequest(`/products/admin/categories/requests/${request._id}`, {
-      method: 'PATCH',
-      auth: true,
-      body: {
-        status,
-        reviewNote: status === 'rejected' ? 'Please contact the store administrator if you need more details.' : '',
-      },
-    })
-    setCategoryRequests((current) => current.filter((item) => item._id !== request._id))
-    setNotice(data.message)
-    if (status === 'approved') setDepartmentCatalog(await getProductCategories())
-  } catch (requestError) {
-    setError(requestError.message)
-  } finally {
-    setIsWorking(false)
-  }
-}
-
-const productColorOptions = [
-  { name: 'Black', hex: '#252525' },
-  { name: 'White', hex: '#F7F5EF' },
-  { name: 'Navy', hex: '#273653' },
-  { name: 'Blue', hex: '#3977A8' },
-  { name: 'Red', hex: '#B44943' },
-  { name: 'Maroon', hex: '#743A46' },
-  { name: 'Green', hex: '#5D765A' },
-  { name: 'Olive', hex: '#82804B' },
-  { name: 'Beige', hex: '#D8C6A7' },
-  { name: 'Brown', hex: '#805B43' },
-  { name: 'Grey', hex: '#888A88' },
-  { name: 'Pink', hex: '#D695A1' },
-  { name: 'Yellow', hex: '#E1B94D' },
-  { name: 'Orange', hex: '#D47C43' },
-  { name: 'Purple', hex: '#78618C' },
-]
 
 const emptyContactSettings = {
   contactEmail: '',
@@ -265,6 +203,8 @@ const AdminDashboard = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [overview, setOverview] = useState(null)
   const [products, setProducts] = useState([])
+  const [productCatalogSearch, setProductCatalogSearch] = useState('')
+  const [approvalSearch, setApprovalSearch] = useState('')
   const [departmentCatalog, setDepartmentCatalog] = useState([])
   const [departmentCatalogLoading, setDepartmentCatalogLoading] = useState(true)
   const [categoryRequests, setCategoryRequests] = useState([])
@@ -352,6 +292,49 @@ const AdminDashboard = () => {
         color.name === colorName ? { ...color, isAvailable } : color
       )),
     }))
+  }
+  const reviewProduct = async (product, status) => {
+    setError('')
+    setNotice('')
+    setIsWorking(true)
+    try {
+      const data = await apiRequest(`/products/admin/${product._id}/approval`, {
+        method: 'PATCH',
+        auth: true,
+        body: {
+          status,
+          approvalNote: status === 'rejected' ? 'Please update the listing details and submit it again.' : '',
+        },
+      })
+      setProducts((current) => current.map((item) => item._id === product._id ? data.product : item))
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+  const reviewCategoryRequest = async (request, status) => {
+    setError('')
+    setNotice('')
+    setIsWorking(true)
+    try {
+      const data = await apiRequest(`/products/admin/categories/requests/${request._id}`, {
+        method: 'PATCH',
+        auth: true,
+        body: {
+          status,
+          reviewNote: status === 'rejected' ? 'Please contact the store administrator if you need more details.' : '',
+        },
+      })
+      setCategoryRequests((current) => current.filter((item) => item._id !== request._id))
+      setNotice(data.message)
+      if (status === 'approved') setDepartmentCatalog(await getProductCategories())
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
   }
   const activeCouponProducts = products.filter((product) => (
     product.isActive && !['pending', 'rejected'].includes(product.approvalStatus)
@@ -516,6 +499,20 @@ const AdminDashboard = () => {
   const pendingProductCount = products.filter((product) => (
     product.seller && product.approvalStatus === 'pending'
   )).length
+  const pendingSellerProducts = products.filter((product) => (
+    product.seller && product.approvalStatus === 'pending'
+  )).filter((product) => {
+    const query = approvalSearch.trim().toLowerCase()
+    return !query || `${product.name} ${product.seller?.name || ''} ${product.seller?.email || ''} ${product.category || ''} ${product.department || ''}`
+      .toLowerCase()
+      .includes(query)
+  })
+  const displayedProducts = products.filter((product) => {
+    const query = productCatalogSearch.trim().toLowerCase()
+    return !query || `${product.name} ${product.brand || ''} ${product.category || ''} ${product.department || ''} ${product.seller?.name || ''} ${product.seller?.email || ''}`
+      .toLowerCase()
+      .includes(query)
+  })
   const approvalCount = pendingProductCount + categoryRequests.length
   const activeDepartment = departmentCatalog.find(({ slug }) => slug === form.department)
   const overviewRevenueMax = Math.max(0, ...(overviewSales?.days || []).map(({ revenue }) => revenue))
@@ -1536,6 +1533,38 @@ const AdminDashboard = () => {
           {!loading && activeSection === 'products' && (
             <section className="admin-panel full-panel">
               <div className="panel-heading"><div><span className="eyebrow">Your catalog</span><h2>Manage products</h2></div><button className="primary-button compact-button" type="button" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor()}><Plus size={16} /> Add product</button></div>
+              {pendingProductCount > 0 && (
+                <section className="product-review-queue" aria-label="Pending seller product approvals">
+                  <div className="panel-heading">
+                    <div><span className="eyebrow">Seller requests</span><h3>Product approvals</h3></div>
+                    <span className="panel-count">{pendingProductCount} pending</span>
+                  </div>
+                  <label className="product-review-search">
+                    <Search size={15} aria-hidden="true" />
+                    <input
+                      type="search"
+                      aria-label="Search pending product approvals"
+                      value={approvalSearch}
+                      onChange={(event) => setApprovalSearch(event.target.value)}
+                      placeholder="Search pending products or sellers..."
+                    />
+                  </label>
+                  {pendingSellerProducts.length ? pendingSellerProducts.map((product) => (
+                    <article className="product-review-item" key={product._id}>
+                      <img src={resolveMediaUrl(product.imageUrl)} alt="" />
+                      <div className="product-review-copy">
+                        <strong>{product.name}</strong>
+                        <span>{product.category} · {formatPrice(product.price)} · Stock {product.stock}</span>
+                        <small>{product.seller?.name || 'Seller'} · {product.seller?.email || 'No email'} · {formatDate(product.updatedAt)}</small>
+                      </div>
+                      <div className="table-actions">
+                        <button type="button" className="small-action" disabled={isWorking} onClick={() => reviewProduct(product, 'approved')}>Approve</button>
+                        <button type="button" className="small-action danger" disabled={isWorking} onClick={() => reviewProduct(product, 'rejected')}>Reject</button>
+                      </div>
+                    </article>
+                  )) : <p className="table-empty">No pending products match that search.</p>}
+                </section>
+              )}
               {categoryRequests.length > 0 && (
                 <section className="category-review-queue" aria-label="Pending seller category approvals">
                   <div className="panel-heading"><div><span className="eyebrow">Seller requests</span><h3>Category approvals</h3></div><span className="panel-count">{categoryRequests.length} pending</span></div>
@@ -1553,8 +1582,18 @@ const AdminDashboard = () => {
                   ))}
                 </section>
               )}
+              <label className="admin-product-search">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Search products"
+                  value={productCatalogSearch}
+                  onChange={(event) => setProductCatalogSearch(event.target.value)}
+                  placeholder="Search products, categories, or sellers..."
+                />
+              </label>
               <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Product</th><th>Department / subcategory</th><th>Seller</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-                {products.map((product) => <tr className="admin-product-row" key={product._id}>
+                {displayedProducts.map((product) => <tr className="admin-product-row" key={product._id}>
                   <td><div className="admin-product-cell"><img src={resolveMediaUrl(product.imageUrl)} alt="" /><span><strong>{product.name}</strong><small>{product.brand}</small></span></div></td>
                   <td>{departmentCatalog.find(({ slug }) => slug === product.department)?.name || product.department}<small className="table-subline">{product.category}</small></td>
                   <td>{product.seller?.name || 'Dhaaga Studio'}<small className="table-subline">{product.seller ? `Code ${product.seller.accountCode || 3} · ${product.seller.email}` : 'Store-owned listing'}</small></td>
@@ -1566,14 +1605,10 @@ const AdminDashboard = () => {
                     {product.approvalNote && <small className="table-subline">{product.approvalNote}</small>}
                   </td>
                   <td><div className="table-actions product-row-actions">
-                    {product.seller && product.approvalStatus === 'pending' && <>
-                      <button type="button" className="small-action" disabled={isWorking} onClick={() => reviewProduct(product, 'approved')}>Approve</button>
-                      <button type="button" className="small-action danger" disabled={isWorking} onClick={() => reviewProduct(product, 'rejected')}>Reject</button>
-                    </>}
                     <button type="button" className="small-action" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor(product)}><Pencil size={13} aria-hidden="true" /><span>Edit</span></button>{product.isActive && <button type="button" className="small-action danger" onClick={() => archiveProduct(product)}><Archive size={14} aria-hidden="true" /><span>Hide</span></button>}
                   </div></td>
                 </tr>)}
-                {products.length === 0 && <tr><td className="table-empty" colSpan="7">No products in your catalog yet.</td></tr>}
+                {displayedProducts.length === 0 && <tr><td className="table-empty" colSpan="7">{products.length ? 'No products match your search.' : 'No products in your catalog yet.'}</td></tr>}
               </tbody></table></div>
             </section>
           )}
