@@ -113,6 +113,7 @@ const initializeStore = async () => {
         rejectionReason: { $ifNull: ['$rejectionReason', '$approvalNote'] },
       },
     }],
+    { updatePipeline: true },
   );
   await Product.updateMany(
     { isAdminProduct: { $exists: false } },
@@ -121,6 +122,7 @@ const initializeStore = async () => {
         isAdminProduct: { $eq: [{ $ifNull: ['$seller', null] }, null] },
       },
     }],
+    { updatePipeline: true },
   );
   await Product.updateMany(
     {
@@ -132,6 +134,7 @@ const initializeStore = async () => {
         rejectionReason: { $ifNull: ['$approvalNote', ''] },
       },
     }],
+    { updatePipeline: true },
   );
 
   await Product.bulkWrite(allSeedProducts.map((product) => ({
