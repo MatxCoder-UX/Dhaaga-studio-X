@@ -256,11 +256,15 @@ const ensureDatabaseConnected = async () => {
 app.use(async (_req, _res, next) => {
   const isPublicRead = _req.method === 'GET' && _req.path === '/api/health';
   if (isPublicRead) return next();
+  const isAiRequest = _req.path.startsWith('/api/ai/');
 
   try {
     if (
-      _req.method === 'GET'
-      && (_req.path === '/api/settings/contact' || _req.path === '/api/products/categories')
+      isAiRequest
+      || (
+        _req.method === 'GET'
+        && (_req.path === '/api/settings/contact' || _req.path === '/api/products/categories')
+      )
     ) {
       await ensureDatabaseConnected();
     } else {
