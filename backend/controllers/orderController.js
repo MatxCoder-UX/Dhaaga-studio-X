@@ -20,6 +20,7 @@ import {
 import { recordUserActivity } from '../services/userActivityService.js';
 import { createSellerSettlementSnapshots } from '../services/marketplaceService.js';
 import { scheduleOrderAudit } from '../services/orderAuditor.js';
+import { verifyPaymentSlipImage } from '../services/geminiService.js';
 
 const releaseStock = async (reservedItems) => {
   await Promise.all(
@@ -213,6 +214,75 @@ const notifyOrderRecipients = async (order, customerEmail) => {
   return result
 }
 
+export const uploadPaymentSlip = async (req, res, next) => {
+  if (!req.file) return res.status(400).json({ message: 'Choose a payment slip image.' });
+  const paymentSlipUrl = req.file.url || `/uploads/${req.file.filename}`;
+  try {
+    const analysis = await verifyPaymentSlipImage({
+      imageUrl: paymentSlipUrl,
+      expectedAmount: req.body?.expectedAmount || '',
+      expectedReference: req.body?.expectedReference || '',
+    }).catch((error) => ({
+      status: 'failed',
+      summary: error?.message || 'Payment slip could not be verified.',
+    }));
+    return res.status(201).json({
+      message: 'Payment slip uploaded.',
+      paymentSlipUrl,
+      slipReview: analysis,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const schedulePaymentSlipReview = (orderId) => {
+  queueMicrotask(async () => {
+    try {
+      const order = await Order.findById(orderId).select('paymentSlipUrl total paymentReference').lean();
+      if (!order?.paymentSlipUrl) return;
+      const analysis = await verifyPaymentSlipImage({
+        imageUrl: order.paymentSlipUrl,
+        expectedAmount: order.total,
+        expectedReference: order.paymentReference,
+      });
+      const matchAmount = Boolean(analysis.matchAmount);
+      const matchReference = Boolean(analysis.matchReference);
+      await Order.updateOne(
+        { _id: orderId },
+        {
+          $set: {
+            paymentSlipReview: {
+              status: matchAmount && matchReference ? 'verified' : 'review_needed',
+              amountText: typeof analysis.amountText === 'string' ? analysis.amountText.slice(0, 80) : '',
+              referenceText: typeof analysis.referenceText === 'string' ? analysis.referenceText.slice(0, 80) : '',
+              matchAmount,
+              matchReference,
+              confidence: Math.min(1, Math.max(0, Number(analysis.confidence) || 0)),
+              summary: typeof analysis.summary === 'string' ? analysis.summary.slice(0, 700) : '',
+              reviewedAt: new Date(),
+            },
+          },
+        },
+      );
+    } catch (error) {
+      await Order.updateOne(
+        { _id: orderId },
+        {
+          $set: {
+            paymentSlipReview: {
+              status: 'failed',
+              summary: 'Gemini could not verify the payment slip. Admin review is required.',
+              reviewedAt: new Date(),
+            },
+          },
+        },
+      ).catch(() => {});
+      console.error('Payment slip vision review failed:', error?.message || error);
+    }
+  });
+};
+
 export const placeOrder = async (req, res, next) => {
   const reservedItems = [];
   let safepayRequested = false;
@@ -241,6 +311,9 @@ export const placeOrder = async (req, res, next) => {
       return res.status(503).json({ message: 'Safepay card payments are not configured yet.' });
     }
     const paymentReference = typeof body.paymentReference === 'string' ? body.paymentReference.trim() : '';
+    const paymentSlipUrl = typeof body.paymentSlipUrl === 'string'
+      ? body.paymentSlipUrl.trim().slice(0, 1_000_000)
+      : '';
     if (transferPaymentMethods.includes(paymentMethod) && (!paymentReference || paymentReference.length > 80)) {
       return res.status(400).json({ message: 'Enter a valid payment transaction reference.' });
     }
@@ -374,9 +447,11 @@ export const placeOrder = async (req, res, next) => {
       paymentMethod,
       paymentStatus: paymentMethod === 'cash_on_delivery' ? 'unpaid' : 'pending',
       paymentReference: transferPaymentMethods.includes(paymentMethod) ? paymentReference : '',
+      paymentSlipUrl,
     });
     createdOrder = order;
     scheduleOrderAudit(order._id);
+    if (paymentSlipUrl) schedulePaymentSlipReview(order._id);
     try {
       await recordUserActivity(req.user._id, 'order_placed', order.orderNumber);
     } catch (activityError) {
@@ -640,8 +715,9 @@ export const getAdminOrders = async (_req, res, next) => {
 };
 
 const allowedTransitions = {
-  pending: ['confirmed', 'cancelled'],
-  confirmed: ['shipped', 'cancelled'],
+  pending: ['confirmed', 'processing', 'cancelled'],
+  confirmed: ['processing', 'shipped', 'cancelled'],
+  processing: ['shipped', 'cancelled'],
   shipped: ['delivered'],
   delivered: [],
   cancelled: [],
@@ -752,7 +828,7 @@ export const updateOrderStatus = async (req, res, next) => {
       return res.status(400).json({ message: 'Invalid order ID.' });
     }
     const { status } = req.body || {};
-    if (!['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'].includes(status)) {
+    if (!['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'].includes(status)) {
       return res.status(400).json({ message: 'Choose a valid order status.' });
     }
 

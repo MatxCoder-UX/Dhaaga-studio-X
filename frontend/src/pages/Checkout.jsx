@@ -65,6 +65,9 @@ const Checkout = () => {
   const [safepayConfigError, setSafepayConfigError] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('cash_on_delivery')
   const [paymentReference, setPaymentReference] = useState('')
+  const [paymentSlipUrl, setPaymentSlipUrl] = useState('')
+  const [paymentSlipName, setPaymentSlipName] = useState('')
+  const [paymentSlipError, setPaymentSlipError] = useState('')
   const [copiedAccount, setCopiedAccount] = useState('')
   const autoCouponAttempted = useRef(false)
   const isLoading = Boolean(requestKey) && (cartMode ? cartItems.length > 0 : true) && result.key !== requestKey
@@ -137,6 +140,7 @@ const Checkout = () => {
     && !invalidSizeLine
     && !result.error
     && !isLoading
+    && (!['easypaisa_transfer', 'jazzcash_transfer', 'bank_transfer'].includes(paymentMethod) || Boolean(paymentSlipUrl))
   const resultError = result.key === requestKey ? result.error : ''
   const applicableCoupons = availableCoupons.filter((coupon) => (
     !coupon.productIds?.length || lines.some(({ product }) => coupon.productIds.includes(product._id))
@@ -181,6 +185,38 @@ const Checkout = () => {
     if (option.enabled === false) return
     setPaymentMethod(option.value)
     setPaymentReference('')
+    if (option.value !== 'easypaisa_transfer' && option.value !== 'jazzcash_transfer' && option.value !== 'bank_transfer') {
+      setPaymentSlipUrl('')
+      setPaymentSlipName('')
+      setPaymentSlipError('')
+    }
+  }
+
+  const choosePaymentSlip = (event) => {
+    const file = event.target.files?.[0]
+    setPaymentSlipError('')
+    if (!file) {
+      setPaymentSlipUrl('')
+      setPaymentSlipName('')
+      return
+    }
+    if (!/^image\/(?:jpeg|png|webp)$/i.test(file.type)) {
+      setPaymentSlipError('Choose a JPG, PNG, or WebP payment slip.')
+      event.target.value = ''
+      return
+    }
+    if (file.size > 600 * 1024) {
+      setPaymentSlipError('Payment slip must be smaller than 600 KB.')
+      event.target.value = ''
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      setPaymentSlipUrl(typeof reader.result === 'string' ? reader.result : '')
+      setPaymentSlipName(file.name)
+    }
+    reader.onerror = () => setPaymentSlipError('The payment slip could not be read.')
+    reader.readAsDataURL(file)
   }
 
   const copyPaymentDetail = async (label, value) => {
@@ -239,6 +275,9 @@ const Checkout = () => {
           paymentMethod,
           paymentReference: ['easypaisa_transfer', 'jazzcash_transfer', 'bank_transfer'].includes(paymentMethod)
             ? paymentReference.trim()
+            : '',
+          paymentSlipUrl: ['easypaisa_transfer', 'jazzcash_transfer', 'bank_transfer'].includes(paymentMethod)
+            ? paymentSlipUrl
             : '',
         },
       })
@@ -394,6 +433,11 @@ const Checkout = () => {
                   <label>Transaction reference
                     <input required maxLength={80} value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} placeholder="Example: 20261121-ABC123" />
                   </label>
+                  <label>Payment slip
+                    <input required type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePaymentSlip} />
+                  </label>
+                  {paymentSlipName && <small>Selected: {paymentSlipName}</small>}
+                  {paymentSlipError && <p className="form-error" role="alert">{paymentSlipError}</p>}
                   <small>After placing the order, it will be marked pending until the store confirms the payment.</small>
                 </div>
               )}

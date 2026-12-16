@@ -95,8 +95,9 @@ const emptyContactSettings = {
 const emptyCoupon = { code: '', discountPercent: '', expiresAt: '', productIds: [] }
 
 const statusTransitions = {
-  pending: ['confirmed', 'cancelled'],
-  confirmed: ['shipped', 'cancelled'],
+  pending: ['confirmed', 'processing', 'cancelled'],
+  confirmed: ['processing', 'shipped', 'cancelled'],
+  processing: ['shipped', 'cancelled'],
   shipped: ['delivered'],
   delivered: [],
   cancelled: [],
@@ -625,10 +626,11 @@ const AdminDashboard = () => {
     ? `${overviewSalesPath} L ${overviewSalesPoints[overviewSalesPoints.length - 1].x} 208 L ${overviewSalesPoints[0].x} 208 Z`
     : ''
   const recentOrderStatuses = useMemo(() => {
-    const statuses = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled']
+    const statuses = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled']
     const colors = {
       pending: '#f5ad3d',
       confirmed: '#935bd0',
+      processing: '#7d72df',
       shipped: '#31b7e8',
       delivered: '#42ca84',
       cancelled: '#ef4f88',

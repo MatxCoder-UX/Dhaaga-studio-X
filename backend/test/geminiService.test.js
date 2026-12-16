@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   generateStructuredResponse,
+  generateSpeechResponse,
   generateStreamingResponse,
+  verifyPaymentSlipImage,
   GEMINI_FALLBACK_MODEL,
   GEMINI_PRIMARY_MODEL,
+  GEMINI_TTS_MODEL,
   GeminiConfigurationError,
 } from '../services/geminiService.js';
 
@@ -131,4 +134,78 @@ test('Gemini requests fail explicitly when no API key or client is configured', 
     generateStructuredResponse({ input: 'Hello', schema, apiKey: '' }),
     GeminiConfigurationError,
   );
+});
+
+test('Gemini native speech requests use the selected voice and return audio data', async () => {
+  let request;
+  const client = {
+    models: {
+      async generateContent(value, options) {
+        request = { value, options };
+        return {
+          candidates: [{
+            content: {
+              parts: [{ inlineData: { data: 'AQID', mimeType: 'audio/L16;rate=24000' } }],
+            },
+          }],
+        };
+      },
+    },
+  };
+
+  const response = await generateSpeechResponse({
+    text: 'Hello there.',
+    voice: 'Kore',
+    language: 'en-US',
+    client,
+  });
+
+  assert.equal(request.value.model, GEMINI_TTS_MODEL);
+  assert.equal(request.value.config.responseModalities[0], 'AUDIO');
+  assert.equal(request.value.config.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Kore');
+  assert.ok(request.options.signal instanceof AbortSignal);
+  assert.deepEqual(response, { data: 'AQID', mimeType: 'audio/L16;rate=24000' });
+});
+
+test('Gemini native speech rejects unsupported voices and missing audio', async () => {
+  const client = { models: { generateContent: async () => ({ candidates: [] }) } };
+  await assert.rejects(
+    generateSpeechResponse({ text: 'Hello.', voice: 'Unknown', language: 'en-US', client }),
+    /supported Gemini voice/,
+  );
+  await assert.rejects(
+    generateSpeechResponse({ text: 'Hello.', voice: 'Kore', language: 'en-US', client }),
+    /no speech audio/,
+  );
+});
+
+test('Gemini payment slip vision validates a data URL without auto-confirming', async () => {
+  let request;
+  const client = {
+    models: {
+      async generateContent(value) {
+        request = value;
+        return {
+          text: '{"amountText":"PKR 2,500","referenceText":"TX-123","matchAmount":true,"matchReference":true,"confidence":0.94,"summary":"Amount and reference match."}',
+        };
+      },
+    },
+  };
+  const result = await verifyPaymentSlipImage({
+    imageUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    expectedAmount: 2500,
+    expectedReference: 'TX-123',
+    client,
+  });
+
+  assert.equal(request.model, 'gemini-4-neon');
+  assert.equal(request.contents[0].parts[1].inlineData.mimeType, 'image/png');
+  assert.deepEqual(result, {
+    amountText: 'PKR 2,500',
+    referenceText: 'TX-123',
+    matchAmount: true,
+    matchReference: true,
+    confidence: 0.94,
+    summary: 'Amount and reference match.',
+  });
 });

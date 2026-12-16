@@ -2,6 +2,8 @@ import { GoogleGenAI } from '@google/genai';
 
 export const GEMINI_PRIMARY_MODEL = 'gemini-4-neon';
 export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+export const GEMINI_TTS_VOICES = ['Aoede', 'Charon', 'Fenrir', 'Kore', 'Puck'];
 const MODEL_TIMEOUT_MS = 8_000;
 
 export class GeminiConfigurationError extends Error {
@@ -94,7 +96,33 @@ export const generateStructuredResponse = async ({
       return { data: parseInteractionOutput(interaction), model: models[index] };
     } catch (error) {
       if (index === 0 && isRetryableModelError(error)) continue;
+      if (index === 1 && error?.code === 'GEMINI_INVALID_RESPONSE') break;
       throw error;
+    }
+  }
+
+  if (client.models?.generateContent) {
+    try {
+      const response = await client.models.generateContent({
+        model: GEMINI_FALLBACK_MODEL,
+        contents: input,
+        config: {
+          systemInstruction,
+          maxOutputTokens: generationConfig.max_output_tokens,
+        },
+      });
+      const text = response.text?.trim();
+      if (!text) throw new GeminiResponseError('Gemini returned an empty response.');
+      try {
+        return { data: JSON.parse(text), model: GEMINI_FALLBACK_MODEL };
+      } catch {
+        if (text && text.length <= 2000) {
+          return { data: { reply: text.replace(/^```(?:json)?|```$/gi, '').trim() }, model: GEMINI_FALLBACK_MODEL };
+        }
+        throw new GeminiResponseError('Gemini returned an invalid structured response.');
+      }
+    } catch (error) {
+      if (error?.code === 'GEMINI_INVALID_RESPONSE') throw error;
     }
   }
 
@@ -169,4 +197,100 @@ export const generateStreamingResponse = async ({
   }
 
   throw new Error('Gemini models are temporarily unavailable.');
+};
+
+export const generateSpeechResponse = async ({
+  text,
+  voice,
+  language,
+  timeoutMs = 12_000,
+  client: injectedClient,
+  apiKey = process.env.GEMINI_API_KEY,
+}) => {
+  if (!injectedClient && !apiKey) throw new GeminiConfigurationError();
+  if (!GEMINI_TTS_VOICES.includes(voice)) throw new TypeError('Choose a supported Gemini voice.');
+  const client = injectedClient || new GoogleGenAI({ apiKey });
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const response = await client.models.generateContent({
+      model: GEMINI_TTS_MODEL,
+      contents: `Read the following response aloud naturally and warmly, without adding words: ${text}`,
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          languageCode: language,
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: voice },
+          },
+        },
+      },
+    }, { signal: controller.signal });
+    const audio = response.candidates?.[0]?.content?.parts?.find((part) => part.inlineData?.data)?.inlineData;
+    if (!audio?.data) throw new GeminiResponseError('Gemini returned no speech audio.');
+    return { data: audio.data, mimeType: audio.mimeType || 'audio/wav' };
+  } catch (error) {
+    if (timedOut) {
+      const timeoutError = new Error('Gemini speech request timed out.');
+      timeoutError.name = 'TimeoutError';
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
+export const verifyPaymentSlipImage = async ({
+  imageUrl,
+  expectedAmount,
+  expectedReference,
+  timeoutMs = 12_000,
+  client: injectedClient,
+  apiKey = process.env.GEMINI_API_KEY,
+}) => {
+  if (!injectedClient && !apiKey) throw new GeminiConfigurationError();
+  if (!imageUrl) throw new TypeError('Payment slip image URL is required.');
+  let mimeType = '';
+  let base64 = '';
+  if (/^data:(image\/[^;]+);base64,/i.test(imageUrl)) {
+    mimeType = imageUrl.match(/^data:(image\/[^;]+);base64,/i)?.[1] || 'image/jpeg';
+    base64 = imageUrl.slice(imageUrl.indexOf(',') + 1);
+  } else {
+    if (!/^https?:\/\//i.test(imageUrl)) throw new TypeError('Only an HTTP(S) or data URL payment slip is supported.');
+    const response = await fetch(imageUrl, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!response.ok) throw new Error('Payment slip image could not be downloaded.');
+    const declaredType = response.headers.get('content-type') || '';
+    if (!/^image\/(?:jpeg|png|webp)$/i.test(declaredType)) throw new TypeError('The payment slip is not a supported image.');
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > 8 * 1024 * 1024) throw new TypeError('Payment slip image exceeds 8 MB.');
+    mimeType = declaredType.split(';')[0];
+    base64 = bytes.toString('base64');
+  }
+  const client = injectedClient || new GoogleGenAI({ apiKey });
+  const response = await client.models.generateContent({
+    model: GEMINI_PRIMARY_MODEL,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          { text: `Inspect this payment receipt/slip. Expected amount: ${expectedAmount || 'unknown'}; expected reference: ${expectedReference || 'unknown'}. Return JSON only with amountText, referenceText, matchAmount, matchReference, confidence, summary. Never confirm payment or recommend approval when unclear.` },
+          { inlineData: { mimeType, data: base64 } },
+        ],
+      },
+    ],
+  });
+  const text = response.text?.trim() || '';
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new GeminiResponseError('Gemini returned no payment slip analysis.');
+  try {
+    return JSON.parse(jsonMatch[0]);
+  } catch {
+    throw new GeminiResponseError('Gemini returned an invalid payment slip result.');
+  }
 };

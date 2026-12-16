@@ -43,6 +43,8 @@ const publicUser = (user) => ({
   role: user.role,
   accountType: user.role === 'admin' ? 'admin' : user.accountType || 'customer',
   accountCode: user.role === 'admin' ? 1 : user.accountType === 'seller' ? 3 : 2,
+  sellerApprovalStatus: user.accountType === 'seller' ? (user.sellerApprovalStatus || 'approved') : undefined,
+  sellerRejectionReason: user.accountType === 'seller' ? (user.sellerRejectionReason || '') : undefined,
   isActive: user.isActive,
   isArchived: user.isArchived,
   createdAt: user.createdAt,
@@ -109,12 +111,20 @@ const completeSocialLogin = async ({ email, name, provider, accountType = 'custo
       password: await bcrypt.hash(randomBytes(32).toString('hex'), 12),
       emailVerifiedAt: new Date(),
       accountType,
+      sellerApprovalStatus: accountType === 'seller' ? 'pending' : 'approved',
     });
   } else if (user.role === 'user' && accountType === 'seller' && user.accountType !== 'seller') {
     user.accountType = 'seller';
+    user.sellerApprovalStatus = 'pending';
   }
   if (!user.isActive || user.isArchived) {
     return { error: 'This account is inactive. Contact the store administrator.' };
+  }
+  if (user.accountType === 'seller' && user.sellerApprovalStatus === 'pending') {
+    return { error: 'Your seller account is awaiting administrator approval.' };
+  }
+  if (user.accountType === 'seller' && user.sellerApprovalStatus === 'rejected') {
+    return { error: 'Your seller account was rejected. Contact the store administrator.' };
   }
   user.lastLoginAt = new Date();
   user.loginHistory.push({ loggedInAt: new Date() });
@@ -452,6 +462,7 @@ export const verifyRegistrationCode = async (req, res, next) => {
       email: challenge.email,
       password: challenge.passwordHash,
       accountType: challenge.accountType || 'customer',
+      sellerApprovalStatus: challenge.accountType === 'seller' ? 'pending' : 'approved',
       emailVerifiedAt: challenge.verificationChannel === 'email' ? verifiedAt : null,
       phoneNumber: challenge.phoneNumber,
       phoneVerifiedAt: challenge.verificationChannel === 'voice' ? verifiedAt : null,
@@ -488,6 +499,12 @@ export const login = async (req, res, next) => {
     }
     if (!user.isActive || user.isArchived) {
       return res.status(403).json({ message: 'This account is inactive. Contact the store administrator.' });
+    }
+    if (user.accountType === 'seller' && user.sellerApprovalStatus === 'pending') {
+      return res.status(403).json({ message: 'Your seller account is awaiting administrator approval.' });
+    }
+    if (user.accountType === 'seller' && user.sellerApprovalStatus === 'rejected') {
+      return res.status(403).json({ message: `Your seller account was rejected.${user.sellerRejectionReason ? ` Reason: ${user.sellerRejectionReason}` : ''}` });
     }
 
     const loggedInAt = new Date();
@@ -553,7 +570,7 @@ export const getAdminUsers = async (req, res, next) => {
       ? { role: 'user', isArchived: true }
       : { role: 'user', isArchived: { $ne: true } };
     const users = await User.find(filter)
-      .select('name username email phoneNumber avatarUrl emailVerifiedAt role accountType accountCode isActive isArchived archivedAt lastLoginAt loginHistory createdAt')
+      .select('name username email phoneNumber avatarUrl emailVerifiedAt role accountType accountCode sellerApprovalStatus sellerRejectionReason sellerApprovedAt isActive isArchived archivedAt lastLoginAt loginHistory createdAt')
       .sort({ lastLoginAt: -1, createdAt: -1 })
       .lean();
     return res.status(200).json(users);

@@ -38,6 +38,7 @@ const speechLanguages = [
   { value: 'de-DE', label: 'German' },
   { value: 'ja-JP', label: 'Japanese' },
 ]
+const adminVoiceOptions = ['Aoede', 'Charon', 'Fenrir', 'Kore', 'Puck']
 
 const adminSections = {
   overview: 'overview',
@@ -74,6 +75,41 @@ const isExplicitApproval = (value) => {
     || /(?:منظور|اپروو|منظور کریں|منظور کرو)/.test(value)
 }
 
+const isExplicitPaymentConfirmation = (value) => {
+  if (/\b(?:don't|dont|do not|not|never|cancel|reject|no)\b|(?:نہ|مت|نہیں|لا)\s*(?:کریں|کرو)?/i.test(value)) return false
+  return /\b(?:confirm|mark)\b.*\b(?:payment|paid)\b|\b(?:payment|paid)\b.*\b(?:confirm|mark)\b/i.test(value)
+    || /(?:ادائیگی کی تصدیق|پیمنٹ کنفرم|پیسے موصول)/i.test(value)
+}
+
+const getAdminNavigationPattern = (terms) => {
+  const command = '(?:open|show|go to|kholo|khol do|dikhao|dikhayen)'
+  const reverseCommand = '(?:open|show|kholo|khol do|dikhao|dikhayen)'
+  return new RegExp(`^(?:(?:${command})\\s+(?:(?:the|my)\\s+)?(?:${terms})|(?:${terms})\\s+${reverseCommand}|(?:${terms}))\\s*[.!?]*$`, 'i')
+}
+
+const getLocalAdminSection = (value) => {
+  const text = value.toLowerCase().trim()
+  const sectionCommands = [
+    { section: 'overview', pattern: getAdminNavigationPattern('overview|dashboard|home') },
+    { section: 'orders', pattern: getAdminNavigationPattern('orders?|order list') },
+    { section: 'products', pattern: getAdminNavigationPattern('products?|catalog') },
+    { section: 'seller-requests', pattern: getAdminNavigationPattern('seller requests?|vendor requests?') },
+    { section: 'sales', pattern: getAdminNavigationPattern('sales|revenue') },
+    { section: 'users', pattern: getAdminNavigationPattern('users?|customers?') },
+    { section: 'complaints', pattern: getAdminNavigationPattern('complaints?|support tickets?') },
+    { section: 'settings', pattern: getAdminNavigationPattern('settings?|contact') },
+  ]
+  const command = sectionCommands.find(({ pattern }) => pattern.test(text))
+  if (command) return command.section
+  if (/(?:کھولو|دکھاؤ|دکھائیں).*(?:ڈیش بورڈ|اوورویو)|(?:ڈیش بورڈ|اوورویو).*(?:کھولو|دکھاؤ|دکھائیں)/.test(text)) return 'overview'
+  if (/(?:کھولو|دکھاؤ|دکھائیں).*(?:آرڈر|آرڈرز)|(?:آرڈر|آرڈرز).*(?:کھولو|دکھاؤ|دکھائیں)/.test(text)) return 'orders'
+  if (/(?:کھولو|دکھاؤ|دکھائیں).*(?:پروڈکٹ|مصنوعات)|(?:پروڈکٹ|مصنوعات).*(?:کھولو|دکھاؤ|دکھائیں)/.test(text)) return 'products'
+  if (/(?:کھولو|دکھاؤ|دکھائیں).*(?:سیلر ریکویسٹ|سیلر درخواست)|(?:سیلر ریکویسٹ|سیلر درخواست).*(?:کھولو|دکھاؤ|دکھائیں)/.test(text)) return 'seller-requests'
+  if (/(?:کھولو|دکھاؤ|دکھائیں).*(?:سیلز|آمدنی)|(?:سیلز|آمدنی).*(?:کھولو|دکھاؤ|دکھائیں)/.test(text)) return 'sales'
+  if (/(?:کھولو|دکھاؤ|دکھائیں).*(?:شکایت|شکایات)|(?:شکایت|شکایات).*(?:کھولو|دکھاؤ|دکھائیں)/.test(text)) return 'complaints'
+  return ''
+}
+
 const getSpeechLocale = (text, selectedLanguage) => {
   if (selectedLanguage !== 'auto') return selectedLanguage
   if (/[\u0A00-\u0A7F]/.test(text)) return 'pa-IN'
@@ -105,15 +141,22 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [speechLanguage, setSpeechLanguage] = useState('auto')
+  const [adminVoice, setAdminVoice] = useState(() => localStorage.getItem('alpha-matx-admin-voice') || 'Kore')
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [voiceMessage, setVoiceMessage] = useState('')
   const [listening, setListening] = useState(false)
   const [liveVoice, setLiveVoice] = useState(false)
   const [pendingSellerDraft, setPendingSellerDraft] = useState(null)
   const [adminUnreadCount, setAdminUnreadCount] = useState(0)
+  const [adminBriefingSummary, setAdminBriefingSummary] = useState(null)
   const listRef = useRef(null)
   const inputRef = useRef(null)
   const speechRecognitionRef = useRef(null)
+  const speechSilenceTimerRef = useRef(null)
+  const speechTranscriptRef = useRef('')
+  const nativeAudioRef = useRef(null)
+  const nativeAudioUrlRef = useRef('')
+  const speechRequestIdRef = useRef(0)
   const sendMessageRef = useRef(null)
   const startListeningRef = useRef(null)
   const speakRef = useRef(null)
@@ -123,13 +166,36 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const recognitionErrorRef = useRef(false)
   const openRef = useRef(open)
   const seenAdminRequestIdsRef = useRef(new Set())
+  const seenAdminOrderIdsRef = useRef(new Set())
+  const seenAdminSellerIdsRef = useRef(new Set())
   const isAdmin = user?.role === 'admin'
   const isSeller = user?.role === 'user' && user?.accountType === 'seller'
   const audience = isAdmin ? 'Administrator' : isSeller ? 'Seller' : 'Shopping assistant'
 
+  const stopNativeSpeech = () => {
+    speechRequestIdRef.current += 1
+    nativeAudioRef.current?.pause()
+    nativeAudioRef.current = null
+    if (nativeAudioUrlRef.current) URL.revokeObjectURL(nativeAudioUrlRef.current)
+    nativeAudioUrlRef.current = ''
+  }
+
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
   }, [messages, busy, open])
+
+  useEffect(() => {
+    if (!open || !isAdmin) return undefined
+    let active = true
+    apiRequest('/ai/admin/briefing-summary', { auth: true })
+      .then((summary) => {
+        if (active) setAdminBriefingSummary(summary)
+      })
+      .catch(() => {
+        if (active) setAdminBriefingSummary(null)
+      })
+    return () => { active = false }
+  }, [open, isAdmin])
 
   const resumeLiveVoice = () => {
     if (!liveVoiceRef.current || !openRef.current || conversationBusyRef.current || speechActiveRef.current) return
@@ -141,34 +207,77 @@ const AlphaMatxAgentPanel = ({ user }) => {
   }
 
   const speak = (text) => {
-    if (!voiceEnabled || !('speechSynthesis' in window)) {
+    if (!voiceEnabled) {
+      stopNativeSpeech()
       speechActiveRef.current = false
       return
     }
     speechActiveRef.current = true
     speechRecognitionRef.current?.stop()
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(text)
     const language = getSpeechLocale(text, speechLanguage)
-    utterance.lang = language
-    const languagePrefix = language.split('-')[0].toLowerCase()
-    const voices = window.speechSynthesis.getVoices()
-    const matchingVoices = voices.filter((voice) => (
-      voice.lang.toLowerCase().startsWith(languagePrefix)
-      && !/\bjarvis\b/i.test(voice.name)
-    ))
-    const voice = matchingVoices.find((candidate) => /natural|online|google|microsoft/i.test(candidate.name))
-      || matchingVoices[0]
-    if (voice) utterance.voice = voice
-    utterance.onend = () => {
-      speechActiveRef.current = false
-      resumeLiveVoice()
+    stopNativeSpeech()
+    const requestId = speechRequestIdRef.current
+    window.speechSynthesis?.cancel()
+
+    const speakWithBrowser = () => {
+      if (requestId !== speechRequestIdRef.current) return
+      if (!('speechSynthesis' in window)) {
+        speechActiveRef.current = false
+        setVoiceMessage('Speech playback is not available in this browser.')
+        return
+      }
+      const utterance = new SpeechSynthesisUtterance(text)
+      utterance.lang = language
+      const languagePrefix = language.split('-')[0].toLowerCase()
+      const voices = window.speechSynthesis.getVoices()
+      const matchingVoices = voices.filter((candidate) => (
+        candidate.lang.toLowerCase().startsWith(languagePrefix)
+        && !/\bjarvis\b/i.test(candidate.name)
+      ))
+      const browserVoice = matchingVoices.find((candidate) => /natural|online|google|microsoft/i.test(candidate.name))
+        || matchingVoices[0]
+      if (browserVoice) utterance.voice = browserVoice
+      utterance.onend = () => {
+        if (requestId !== speechRequestIdRef.current) return
+        speechActiveRef.current = false
+        resumeLiveVoice()
+      }
+      utterance.onerror = () => {
+        if (requestId !== speechRequestIdRef.current) return
+        speechActiveRef.current = false
+        resumeLiveVoice()
+      }
+      window.speechSynthesis.speak(utterance)
     }
-    utterance.onerror = () => {
-      speechActiveRef.current = false
-      resumeLiveVoice()
+
+    if (!isAdmin || adminVoice === 'browser') {
+      speakWithBrowser()
+      return
     }
-    window.speechSynthesis.speak(utterance)
+
+    apiRequest('/ai/admin/speech', {
+      method: 'POST',
+      auth: true,
+      body: { text, voice: adminVoice, language },
+    }).then(async ({ audio, mimeType }) => {
+      if (requestId !== speechRequestIdRef.current) return
+      const bytes = Uint8Array.from(atob(audio), (character) => character.charCodeAt(0))
+      const url = URL.createObjectURL(new Blob([bytes], { type: mimeType }))
+      const player = new Audio(url)
+      nativeAudioUrlRef.current = url
+      nativeAudioRef.current = player
+      player.onended = () => {
+        if (requestId !== speechRequestIdRef.current) return
+        stopNativeSpeech()
+        speechActiveRef.current = false
+        resumeLiveVoice()
+      }
+      await player.play()
+    }).catch(() => {
+      if (requestId !== speechRequestIdRef.current) return
+      setVoiceMessage('Gemini voice is unavailable right now; using the browser voice.')
+      speakWithBrowser()
+    })
   }
   useEffect(() => {
     speakRef.current = speak
@@ -178,6 +287,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
   useEffect(() => () => {
     liveVoiceRef.current = false
     speechActiveRef.current = false
+    window.clearTimeout(speechSilenceTimerRef.current)
+    stopNativeSpeech()
     speechRecognitionRef.current?.stop()
     window.speechSynthesis?.cancel()
   }, [])
@@ -185,6 +296,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
   useEffect(() => {
     if (!isAdmin) {
       seenAdminRequestIdsRef.current = new Set()
+      seenAdminOrderIdsRef.current = new Set()
+      seenAdminSellerIdsRef.current = new Set()
       return undefined
     }
 
@@ -193,14 +306,29 @@ const AlphaMatxAgentPanel = ({ user }) => {
     const refreshRequests = async () => {
       if (document.visibilityState !== 'visible') return
       try {
-        const data = await apiRequest('/ai/admin/pending-products', { auth: true })
+        const [data, context] = await Promise.all([
+          apiRequest('/ai/admin/pending-products', { auth: true }),
+          apiRequest('/ai/admin/context', { auth: true }),
+        ])
         if (!active) return
         const products = data.products || []
         const knownIds = seenAdminRequestIdsRef.current
+        const knownOrderIds = seenAdminOrderIdsRef.current
+        const knownSellerIds = seenAdminSellerIdsRef.current
         const newRequests = initialized
           ? products.filter((product) => !knownIds.has(product._id))
           : []
+        const pendingOrders = context.pendingOrders || []
+        const newOrders = initialized
+          ? pendingOrders.filter((order) => !knownOrderIds.has(order._id))
+          : []
+        const sellers = context.newSellerAccounts || []
+        const newSellers = initialized
+          ? sellers.filter((seller) => !knownSellerIds.has(seller._id))
+          : []
         seenAdminRequestIdsRef.current = new Set(products.map((product) => product._id))
+        seenAdminOrderIdsRef.current = new Set(pendingOrders.map((order) => order._id))
+        seenAdminSellerIdsRef.current = new Set(sellers.map((seller) => seller._id))
         if (!initialized && products.length) {
           setMessages((current) => [...current, {
             id: `${Date.now()}-pending-initial`,
@@ -209,17 +337,21 @@ const AlphaMatxAgentPanel = ({ user }) => {
             pendingRequests: products,
           }])
           setAdminUnreadCount(products.length)
-        } else if (newRequests.length) {
-          const notice = newRequests.length === 1
-            ? `A new seller request arrived: ${newRequests[0].name}.`
-            : `${newRequests.length} new seller product requests arrived.`
+        }
+        const alerts = [
+          ...newRequests.map((product) => `New seller product request: ${product.name}.`),
+          ...newOrders.map((order) => `New order ${order.orderNumber} is awaiting payment review.`),
+          ...newSellers.map((seller) => `New seller account: ${seller.name}.`),
+        ]
+        if (alerts.length) {
+          const notice = alerts.join(' ')
           setMessages((current) => [...current, {
             id: `${Date.now()}-pending-new`,
             role: 'assistant',
-            content: `${notice} Ask me to check the requests.`,
+            content: `${notice} Ask me to check any of these.`,
             pendingRequests: newRequests,
           }])
-          setAdminUnreadCount((count) => count + newRequests.length)
+          setAdminUnreadCount((count) => count + alerts.length)
           speakRef.current?.(notice)
         }
         initialized = true
@@ -240,6 +372,85 @@ const AlphaMatxAgentPanel = ({ user }) => {
 
   const executeAction = async (action, products = []) => {
     if (!action || action.type === 'none') return
+    if (action.type === 'update_order_status' && isAdmin) {
+      if (action.status === 'cancelled' && !window.confirm(`Cancel order ${action.order.orderNumber}?`)) return
+      const data = await apiRequest(`/ai/admin/orders/${encodeURIComponent(action.order._id)}/status`, {
+        method: 'PATCH',
+        auth: true,
+        body: { status: action.status },
+      })
+      setMessages((current) => [...current, { id: `${Date.now()}-order-status`, role: 'assistant', content: data.message }])
+      window.dispatchEvent(new CustomEvent('alpha-matx-order-updated'))
+      return data
+    }
+    if (action.type === 'resolve_complaint' && isAdmin) {
+      const data = await apiRequest(`/ai/admin/complaints/${encodeURIComponent(action.complaint._id)}/resolve`, {
+        method: 'POST',
+        auth: true,
+        body: {},
+      })
+      setMessages((current) => [...current, { id: `${Date.now()}-complaint-resolved`, role: 'assistant', content: data.message }])
+      window.dispatchEvent(new CustomEvent('alpha-matx-complaint-updated'))
+      return data
+    }
+    if (action.type === 'daily_summary' && isAdmin) {
+      const data = await apiRequest('/ai/admin/activity/daily', { auth: true })
+      const summary = `${data.totalActions} agent actions today. ${Object.entries(data.counts).map(([type, count]) => `${count} ${type}`).join(', ') || 'No actions recorded.'}`
+      setMessages((current) => [...current, { id: `${Date.now()}-daily-summary`, role: 'assistant', content: summary }])
+      speak(summary)
+      return data
+    }
+    if (action.type === 'undo_last_action' && isAdmin) {
+      if (!window.confirm('Undo the last reversible agent action?')) return
+      const data = await apiRequest('/ai/admin/activity/undo', { method: 'POST', auth: true, body: {} })
+      setMessages((current) => [...current, { id: `${Date.now()}-undo`, role: 'assistant', content: data.message }])
+      window.dispatchEvent(new CustomEvent('alpha-matx-agent-action-undone'))
+      return data
+    }
+    if (action.type === 'draft_payment_reminders' && isAdmin) {
+      const data = await apiRequest('/ai/admin/payment-reminders/draft', { method: 'POST', auth: true, body: {} })
+      setMessages((current) => [...current, {
+        id: `${Date.now()}-reminders`,
+        role: 'assistant',
+        content: data.reminders.length
+          ? `${data.reminders.length} overdue payment reminder draft(s) are ready.`
+          : 'No unpaid orders older than two hours were found.',
+        reminders: data.reminders,
+      }])
+      return data
+    }
+    if (action.type === 'check_payment_slip' && isAdmin) {
+      const data = await apiRequest(`/ai/admin/orders/${encodeURIComponent(action.order._id)}/payment-slip/check`, {
+        method: 'POST',
+        auth: true,
+        body: {},
+      })
+      setMessages((current) => [...current, { id: `${Date.now()}-slip-check`, role: 'assistant', content: data.message || data.analysis?.summary || 'Payment slip check completed.' }])
+      return data
+    }
+    if (action.type === 'approve_seller_account' && isAdmin) {
+      const data = await apiRequest(`/ai/admin/sellers/${encodeURIComponent(action.seller._id)}/approved`, {
+        method: 'PATCH',
+        auth: true,
+        body: {},
+      })
+      setMessages((current) => [...current, { id: `${Date.now()}-seller-approved`, role: 'assistant', content: data.message }])
+      window.dispatchEvent(new CustomEvent('alpha-matx-seller-updated'))
+      return data
+    }
+    if (action.type === 'reject_seller_account' && isAdmin) {
+      if (!window.confirm(`Reject seller account "${action.seller.name}"?`)) return
+      const reason = window.prompt('Enter a clear rejection reason:')
+      if (!reason?.trim()) return
+      const data = await apiRequest(`/ai/admin/sellers/${encodeURIComponent(action.seller._id)}/rejected`, {
+        method: 'PATCH',
+        auth: true,
+        body: { reason: reason.trim() },
+      })
+      setMessages((current) => [...current, { id: `${Date.now()}-seller-rejected`, role: 'assistant', content: data.message }])
+      window.dispatchEvent(new CustomEvent('alpha-matx-seller-updated'))
+      return data
+    }
     if (action.type === 'search_products') {
       if (products[0]?.slug) navigate(`/products/${encodeURIComponent(products[0].slug)}`)
       return
@@ -292,7 +503,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     }
     if (action.type === 'approve_seller_product' && isAdmin) {
       const { product } = action
-      const data = await apiRequest(`/products/admin/${encodeURIComponent(product._id)}/approval`, {
+      const data = await apiRequest(`/ai/admin/products/${encodeURIComponent(product._id)}/approved`, {
         method: 'PATCH',
         auth: true,
         body: { status: 'approved' },
@@ -301,6 +512,22 @@ const AlphaMatxAgentPanel = ({ user }) => {
       window.dispatchEvent(new CustomEvent('alpha-matx-product-updated'))
       setMessages((current) => [...current, {
         id: `${Date.now()}-approval`,
+        role: 'assistant',
+        content: data.message,
+      }])
+      return data
+    }
+    if (action.type === 'confirm_payment' && isAdmin) {
+      const { order } = action
+      if (!order?._id || order.paymentStatus === 'paid') return
+      const data = await apiRequest(`/ai/admin/orders/${encodeURIComponent(order._id)}/confirm-payment`, {
+        method: 'PATCH',
+        auth: true,
+        body: {},
+      })
+      window.dispatchEvent(new CustomEvent('alpha-matx-order-updated'))
+      setMessages((current) => [...current, {
+        id: `${Date.now()}-payment-confirmed`,
         role: 'assistant',
         content: data.message,
       }])
@@ -378,6 +605,21 @@ const AlphaMatxAgentPanel = ({ user }) => {
         if (result) speak(result.message)
         return
       }
+      if (isAdmin) {
+        const localSection = getLocalAdminSection(content)
+        if (localSection) {
+          navigate(`/admin?section=${encodeURIComponent(adminSections[localSection])}`)
+          const sectionName = localSection.replace('-', ' ')
+          const localReply = `Opening ${sectionName}.`
+          setMessages((current) => [...current, {
+            id: `${Date.now()}-navigation`,
+            role: 'assistant',
+            content: localReply,
+          }])
+          speak(localReply)
+          return
+        }
+      }
       const assistantId = `${Date.now()}-assistant-stream`
       setMessages((current) => [...current, {
         id: assistantId,
@@ -441,15 +683,21 @@ const AlphaMatxAgentPanel = ({ user }) => {
 
       const data = finalData
       const approveImmediately = data.action?.type === 'approve_seller_product' && isExplicitApproval(content)
+      const confirmPaymentImmediately = data.action?.type === 'confirm_payment'
+        && isExplicitPaymentConfirmation(content)
+      const approveSellerImmediately = data.action?.type === 'approve_seller_account' && isExplicitApproval(content)
+      const rejectSellerImmediately = data.action?.type === 'reject_seller_account'
+        && /\b(?:reject|radd|reject kar do|رد کرو|مسترد)\b/i.test(content)
       const assistantMessage = {
         id: `${Date.now()}-assistant`,
         role: 'assistant',
         content: data.reply,
         products: data.products || [],
         relatedProducts: data.relatedProducts || [],
-        action: approveImmediately ? { type: 'none' } : data.action,
+        action: approveImmediately || confirmPaymentImmediately || approveSellerImmediately || rejectSellerImmediately ? { type: 'none' } : data.action,
         recommendedSize: data.recommendedSize || '',
         pendingRequests: data.pendingRequests || [],
+        pendingOrders: data.pendingOrders || [],
       }
       setMessages((current) => current.map((entry) => (
         entry.id === assistantId
@@ -458,8 +706,16 @@ const AlphaMatxAgentPanel = ({ user }) => {
       )))
       if (data.action?.type === 'approve_seller_product' && !approveImmediately) {
         setError('For safety, say “approve” with the product name or use the confirmation button.')
+      } else if (data.action?.type === 'approve_seller_account' && !approveSellerImmediately) {
+        setError('For safety, explicitly approve the seller account or use the confirmation button.')
+      } else if (data.action?.type === 'reject_seller_account' && !rejectSellerImmediately) {
+        setError('For safety, explicitly reject the seller account and provide a reason.')
       } else {
-        await executeAction(data.action, data.products || [])
+        if (data.action?.type === 'confirm_payment' && !confirmPaymentImmediately) {
+          setError('Payment remains unchanged. Confirm it only after checking the payment evidence.')
+        } else {
+          await executeAction(data.action, data.products || [])
+        }
       }
       if (streamingSpeechBuffer.trim()) speak(streamingSpeechBuffer.trim())
     } catch (requestError) {
@@ -513,10 +769,16 @@ const AlphaMatxAgentPanel = ({ user }) => {
     recognition.lang = speechLanguage === 'auto'
       ? 'en-PK'
       : speechLanguage
-    recognition.continuous = forceLive || liveVoiceRef.current
+    recognition.continuous = true
     recognition.interimResults = true
     recognition.maxAlternatives = 1
     recognition.onresult = (event) => {
+      if (speechActiveRef.current) {
+        stopNativeSpeech()
+        speechActiveRef.current = false
+        window.speechSynthesis?.cancel()
+        setVoiceMessage('Interrupted. Listening…')
+      }
       const finalParts = []
       const interimParts = []
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
@@ -527,10 +789,19 @@ const AlphaMatxAgentPanel = ({ user }) => {
       }
       const transcript = finalParts.join(' ').trim()
       if (transcript) {
-        setMessage(transcript)
-        setVoiceMessage('Heard you. Thinking…')
-        recognition.stop()
-        sendMessageRef.current?.(null, transcript)
+        speechTranscriptRef.current = [speechTranscriptRef.current, transcript].filter(Boolean).join(' ')
+        setMessage(speechTranscriptRef.current)
+        setVoiceMessage('Listening…')
+        window.clearTimeout(speechSilenceTimerRef.current)
+        speechSilenceTimerRef.current = window.setTimeout(() => {
+          const completeTranscript = speechTranscriptRef.current.trim()
+          speechTranscriptRef.current = ''
+          speechSilenceTimerRef.current = null
+          if (!completeTranscript) return
+          setVoiceMessage('Heard you. Thinking…')
+          recognition.stop()
+          sendMessageRef.current?.(null, completeTranscript)
+        }, 2200)
       } else if (interimParts.length) {
         setVoiceMessage(`Listening: ${interimParts.join(' ').slice(0, 100)}`)
       }
@@ -554,7 +825,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     recognition.onend = () => {
       speechRecognitionRef.current = null
       setListening(false)
-      if (!recognitionErrorRef.current) resumeLiveVoice()
+      if (!recognitionErrorRef.current && !speechSilenceTimerRef.current) resumeLiveVoice()
     }
     speechRecognitionRef.current = recognition
     setVoiceMessage('Listening…')
@@ -591,6 +862,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
     speechActiveRef.current = false
     setLiveVoice(false)
     setOpen(false)
+    window.clearTimeout(speechSilenceTimerRef.current)
+    speechSilenceTimerRef.current = null
+    speechTranscriptRef.current = ''
+    stopNativeSpeech()
     speechRecognitionRef.current?.stop()
     window.speechSynthesis?.cancel()
   }
@@ -604,6 +879,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     if (voiceEnabled) {
       setVoiceEnabled(false)
       speechActiveRef.current = false
+      stopNativeSpeech()
       window.speechSynthesis?.cancel()
       resumeLiveVoice()
       return
@@ -635,7 +911,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
   }
 
   return (
-    <div className={`alpha-agent${open ? ' is-open' : ''}`}>
+    <div className={`alpha-agent${open ? ' is-open' : ''}${isAdmin ? ' is-admin' : ''}`}>
       {open && (
         <section className="alpha-agent-panel" aria-label="Alpha_MATX assistant">
           <header className="alpha-agent-header">
@@ -646,6 +922,18 @@ const AlphaMatxAgentPanel = ({ user }) => {
           <div className="alpha-agent-toolbar">
             <label><span>Language</span><select value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)}>{speechLanguages.map(({ value, label }) => <option value={value} key={value}>{label}</option>)}</select></label>
             <button type="button" className={`alpha-voice-toggle${voiceEnabled ? ' selected' : ''}`} onClick={toggleSpokenReplies} aria-pressed={voiceEnabled}><Volume2 size={14} /> Voice {voiceEnabled ? 'on' : 'off'}</button>
+            {isAdmin && (
+              <>
+                <label><span>Gemini voice</span><select value={adminVoice} onChange={(event) => {
+                  setAdminVoice(event.target.value)
+                  localStorage.setItem('alpha-matx-admin-voice', event.target.value)
+                }}>
+                  <option value="browser">Browser</option>
+                  {adminVoiceOptions.map((voice) => <option value={voice} key={voice}>{voice}</option>)}
+                </select></label>
+                <button type="button" className="alpha-briefing-button" disabled={busy} onClick={() => speak('This is a preview of your selected Alpha MATX voice.')}>Preview</button>
+              </>
+            )}
             {isAdmin && <button type="button" className="alpha-briefing-button" disabled={busy} onClick={getBriefing}><Sunrise size={14} /> Briefing</button>}
           </div>
           <div className="alpha-agent-messages" ref={listRef} aria-live="polite">
@@ -654,6 +942,27 @@ const AlphaMatxAgentPanel = ({ user }) => {
                 <span><Sparkles size={18} /></span>
                 <strong>How can I help?</strong>
                 <p>Ask in your language about products, shopping, or anything else.</p>
+                {isAdmin && adminBriefingSummary && (
+                  <div className="alpha-agent-quick-actions">
+                    <button type="button" onClick={() => sendMessageRef.current?.(null, 'Seller requests dikhao')}>
+                      Sellers {adminBriefingSummary.counts.pendingSellerAccounts || 0}
+                    </button>
+                    <button type="button" onClick={() => sendMessageRef.current?.(null, 'Seller products dikhao')}>
+                      Products {adminBriefingSummary.counts.pendingSellerProducts || 0}
+                    </button>
+                    <button type="button" onClick={() => sendMessageRef.current?.(null, '2 ghantay se puranay unpaid orders dikhao')}>
+                      Unpaid 2h+ {adminBriefingSummary.unpaidOlderThanTwoHours || 0}
+                    </button>
+                    <button type="button" onClick={() => sendMessageRef.current?.(null, 'Low stock aur top selling products dikhao')}>
+                      Low stock {adminBriefingSummary.lowStockProducts?.length || 0}
+                    </button>
+                  </div>
+                )}
+                {isAdmin && adminBriefingSummary?.topSellingProducts?.length > 0 && (
+                  <p className="alpha-agent-insight-summary">
+                    Top seller: {adminBriefingSummary.topSellingProducts[0].name} · {adminBriefingSummary.topSellingProducts[0].unitsSold} units
+                  </p>
+                )}
               </div>
             )}
             {messages.map((entry) => (
@@ -707,10 +1016,42 @@ const AlphaMatxAgentPanel = ({ user }) => {
                     ))}
                   </div>
                 )}
+                {entry.action?.type === 'show_pending_sellers' && isAdmin && (
+                  <div className="alpha-agent-pending-list">
+                    {entry.action.sellers.map((seller) => (
+                      <article className="alpha-agent-pending-item" key={seller._id}>
+                        <div>
+                          <strong>{seller.name}</strong>
+                          <small>{seller.email}{seller.phoneNumber ? ` · ${seller.phoneNumber}` : ''}</small>
+                          <small>Pending seller account · {formatRequestTime(seller.createdAt)}</small>
+                        </div>
+                        <button type="button" disabled={busy} onClick={() => confirmAction({ type: 'approve_seller_account', seller })}>
+                          <Check size={13} /> Approve
+                        </button>
+                        <button type="button" disabled={busy} onClick={() => confirmAction({ type: 'reject_seller_account', seller })}>
+                          <X size={13} /> Reject
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                )}
                 {entry.action?.type === 'approve_seller_product' && isAdmin && (
                   <button type="button" className="alpha-agent-approve" disabled={busy} onClick={() => confirmAction(entry.action)}>
                     <Check size={14} /> Confirm approval · {entry.action.product.name}
                   </button>
+                )}
+                {['review_order', 'confirm_payment'].includes(entry.action?.type) && isAdmin && (
+                  <div className="alpha-agent-order-review">
+                    <strong>Order {entry.action.order.orderNumber}</strong>
+                    <small>{entry.action.order.customerName} · {formatPrice(entry.action.order.total, entry.action.order.currency)}</small>
+                    <small>{entry.action.order.items?.join(', ') || 'Order items unavailable'} · {entry.action.order.paymentMethod} · {entry.action.order.paymentStatus}</small>
+                    <small>Payment reference: {entry.action.order.paymentReference || 'Not provided'}. No payment slip image is stored for verification.</small>
+                    {entry.action.order.paymentStatus !== 'paid' && (
+                      <button type="button" className="alpha-agent-approve" disabled={busy} onClick={() => confirmAction({ type: 'confirm_payment', order: entry.action.order })}>
+                        <Check size={14} /> Confirm payment received
+                      </button>
+                    )}
+                  </div>
                 )}
               </article>
             ))}

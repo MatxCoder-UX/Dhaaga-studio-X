@@ -585,6 +585,74 @@
   margin-top: 9px;
 }
 
+.alpha-agent-order-review {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+  border: 1px solid #e8eee6;
+  border-radius: 16px;
+  background: #f7faf6;
+  padding: 11px;
+}
+
+.alpha-agent-order-review > strong {
+  color: #315945;
+  font-size: 11px;
+}
+
+.alpha-agent-order-review > small {
+  color: #718075;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.alpha-agent-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.alpha-agent-quick-actions button {
+  border: 1px solid #dde9df;
+  border-radius: 999px;
+  background: #f7faf6;
+  color: #315945;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  padding: 7px 9px;
+}
+
+.alpha-agent-insight-summary {
+  width: 100%;
+  color: #718075;
+  font-size: 10px;
+  text-align: center;
+}
+
+.alpha-agent.is-admin.is-open {
+  position: fixed;
+  inset: auto;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  width: auto;
+  height: auto;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.alpha-agent.is-admin.is-open .alpha-agent-panel {
+  position: fixed;
+  inset: auto max(20px, env(safe-area-inset-right)) max(96px, calc(env(safe-area-inset-bottom) + 76px)) auto;
+  width: min(390px, calc(100vw - 28px));
+  height: min(620px, calc(100dvh - 112px));
+  min-height: 320px;
+  margin: 0;
+  border: 1px solid #e6e2d9;
+  border-radius: 28px;
+}
+
 .alpha-agent-seller-draft {
   display: grid;
   gap: 9px;
@@ -689,6 +757,18 @@
     height: min(68dvh, calc(100dvh - 96px));
     min-height: min(310px, calc(100dvh - 96px));
     margin-bottom: 8px;
+  }
+
+  .alpha-agent.is-admin.is-open {
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .alpha-agent.is-admin.is-open .alpha-agent-panel {
+    inset: auto 12px max(82px, calc(env(safe-area-inset-bottom) + 70px)) auto;
+    width: min(390px, calc(100vw - 24px));
+    height: min(620px, calc(100dvh - 94px));
+    min-height: 280px;
   }
 
   .alpha-agent-toolbar {
