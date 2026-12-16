@@ -75,6 +75,13 @@ const orderSchema = new mongoose.Schema(
       default: 'cash_on_delivery',
     },
     paymentStatus: { type: String, enum: ['unpaid', 'pending', 'paid', 'failed'], default: 'unpaid' },
+    aiAudit: {
+      status: { type: String, enum: ['pending', 'completed', 'unavailable'], default: 'pending' },
+      riskLevel: { type: String, enum: ['low', 'medium', 'high'], default: 'medium' },
+      locationVerified: { type: Boolean, default: false },
+      aiSummary: { type: String, trim: true, maxlength: 700, default: 'Automated review is pending.' },
+      auditedAt: { type: Date, default: null },
+    },
     paymentReference: { type: String, trim: true, maxlength: 80, default: '' },
     safepayTrackerId: { type: String, trim: true, maxlength: 100, default: '' },
     paymentExpiresAt: { type: Date, default: null },

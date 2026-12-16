@@ -16,6 +16,7 @@ import reviewRoutes from './routes/reviewRoutes.js';
 import saleRoutes from './routes/saleRoutes.js';
 import cookieConsentRoutes from './routes/cookieConsentRoutes.js';
 import seoRoutes from './routes/seoRoutes.js';
+import aiRoutes from './routes/aiRoutes.js';
 import Product from './models/Product.js';
 import User from './models/User.js';
 import legacyProductCategories from './data/legacyProductCategories.js';
@@ -96,6 +97,42 @@ const initializeStore = async () => {
   if (imageMigration.modifiedCount) {
     console.log(`Updated images for ${imageMigration.modifiedCount} existing seeded products.`);
   }
+
+  await Product.updateMany(
+    { approvalStatus: { $exists: false } },
+    { $set: { approvalStatus: 'approved' } },
+  );
+  await Product.updateMany(
+    { submittedAt: { $exists: false } },
+    [{
+      $set: {
+        submittedAt: { $ifNull: ['$createdAt', new Date()] },
+        isAdminProduct: {
+          $ifNull: ['$isAdminProduct', { $eq: [{ $ifNull: ['$seller', null] }, null] }],
+        },
+        rejectionReason: { $ifNull: ['$rejectionReason', '$approvalNote'] },
+      },
+    }],
+  );
+  await Product.updateMany(
+    { isAdminProduct: { $exists: false } },
+    [{
+      $set: {
+        isAdminProduct: { $eq: [{ $ifNull: ['$seller', null] }, null] },
+      },
+    }],
+  );
+  await Product.updateMany(
+    {
+      approvalStatus: 'rejected',
+      $or: [{ rejectionReason: { $exists: false } }, { rejectionReason: '' }],
+    },
+    [{
+      $set: {
+        rejectionReason: { $ifNull: ['$approvalNote', ''] },
+      },
+    }],
+  );
 
   await Product.bulkWrite(allSeedProducts.map((product) => ({
     updateOne: {
@@ -258,6 +295,7 @@ app.use('/api/reviews', reviewRoutes);
 app.use('/api/sales', saleRoutes);
 app.use('/api/cookie-consent', cookieConsentRoutes);
 app.use('/api/seo', seoRoutes);
+app.use('/api/ai', aiRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: `Route ${req.method} ${req.originalUrl} not found.` });

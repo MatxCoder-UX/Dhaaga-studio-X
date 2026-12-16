@@ -1324,6 +1324,15 @@ body { background: var(--paper); color: var(--ink); }
 .seller-coupon-products > p { margin: 0 0 4px; color: #81796b; font-size: 9px; }
 .seller-coupon-products > label { display: flex; align-items: center; gap: 9px; color: #51493c; font-size: 9px; }
 .seller-editor-note { margin: 0; font-size: 9px; line-height: 1.5; }
+.seller-ai-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.seller-ai-actions .secondary-button { display: inline-flex; align-items: center; gap: 6px; }
+.seller-ai-result { margin: 0; border: 1px solid #dfe9df; border-radius: 10px; background: #f4f8f2; color: #355444; padding: 11px 13px; font-size: 10px; line-height: 1.55; }
+.seller-ai-result p { margin: 5px 0; }
+.seller-ai-result ul { margin: 5px 0; padding-left: 18px; }
+.seller-ai-result small { display: block; margin-top: 5px; color: #6d796c; }
+.order-ai-audit { margin-top: 8px; color: #56665b; font-size: 9px; }
+.order-ai-audit summary { cursor: pointer; font-weight: 700; }
+.order-ai-audit p { max-width: 220px; margin: 5px 0; line-height: 1.45; }
 .seller-editor > form > footer { justify-content: flex-end; margin-top: 4px; }
 .seller-editor > form > footer .primary-button,
 .seller-editor > form > footer .secondary-button { min-height: 38px; font-size: 9px; }

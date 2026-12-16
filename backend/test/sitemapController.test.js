@@ -21,7 +21,7 @@ test('sitemap lists public pages, department routes, and active product slugs', 
   Product.find = (filter) => {
     assert.deepEqual(filter, {
       isActive: true,
-      approvalStatus: { $nin: ['pending', 'rejected'] },
+      approvalStatus: 'approved',
     });
     return query;
   };

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
+  BadgeCheck,
   CircleDollarSign,
   ClipboardList,
   Eye,
@@ -11,6 +12,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Truck,
 } from 'lucide-react'
@@ -25,6 +27,9 @@ const emptyProduct = {
   category: '',
   brand: '',
   description: '',
+  seoTitle: '',
+  seoDescription: '',
+  tags: '',
   features: '',
   uses: '',
   material: '',
@@ -51,6 +56,14 @@ const itemStatusTransitions = {
   delivered: '',
 }
 
+const formatSubmittedAt = (value) => value
+  ? new Intl.DateTimeFormat('en-PK', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Asia/Karachi',
+  }).format(new Date(value))
+  : 'Not recorded'
+
 const createEmptyPurchaseForm = () => {
   const date = new Date()
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
@@ -75,6 +88,9 @@ const SellerDashboard = () => {
   const [purchases, setPurchases] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiAdvice, setAiAdvice] = useState(null)
+  const [aiNotice, setAiNotice] = useState('')
   const [categorySaving, setCategorySaving] = useState(false)
   const [purchaseSaving, setPurchaseSaving] = useState(false)
   const [workingKey, setWorkingKey] = useState('')
@@ -167,6 +183,9 @@ const SellerDashboard = () => {
       category: product.category || '',
       brand: product.brand || '',
       description: product.description || '',
+      seoTitle: product.seoTitle || '',
+      seoDescription: product.seoDescription || '',
+      tags: (product.tags || []).join('\n'),
       features: (product.features || []).join('\n'),
       uses: (product.uses || []).join('\n'),
       material: product.material || '',
@@ -197,13 +216,82 @@ const SellerDashboard = () => {
     })
     setError('')
     setNotice('')
+    setAiAdvice(null)
+    setAiNotice('')
     setEditorOpen(true)
   }
 
   const closeEditor = () => {
-    if (saving) return
+    if (saving || aiBusy) return
     setEditorOpen(false)
     setEditingProduct(null)
+  }
+
+  const autoFillProductCopy = async () => {
+    const details = [
+      form.description,
+      form.material && `Material: ${form.material}`,
+      form.dimensions && `Dimensions: ${form.dimensions}`,
+      form.features && `Features: ${form.features}`,
+      form.uses && `Suggested uses: ${form.uses}`,
+      form.careInstructions && `Care: ${form.careInstructions}`,
+      form.category && `Category: ${form.category}`,
+    ].filter(Boolean).join('\n')
+    if (!form.name.trim() || !details.trim()) {
+      setError('Enter a product name and some accurate product details before using AI autofill.')
+      return
+    }
+
+    setAiBusy(true)
+    setError('')
+    setAiNotice('')
+    setAiAdvice(null)
+    try {
+      const copy = await apiRequest('/ai/seller/product-copy', {
+        method: 'POST',
+        auth: true,
+        body: { productName: form.name, details },
+      })
+      setForm((current) => ({
+        ...current,
+        name: copy.title || current.name,
+        description: copy.description || current.description,
+        tags: Array.isArray(copy.tags) ? copy.tags.join('\n') : current.tags,
+        seoTitle: copy.seoTitle || current.seoTitle,
+        seoDescription: copy.seoDescription || current.seoDescription,
+      }))
+      setAiNotice('AI listing copy is ready. Review every detail before submitting.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  const checkProductListing = async () => {
+    setAiBusy(true)
+    setError('')
+    setAiNotice('')
+    setAiAdvice(null)
+    try {
+      const advice = await apiRequest('/ai/seller/product-check', {
+        method: 'POST',
+        auth: true,
+        body: {
+          name: form.name,
+          description: form.description,
+          department: form.department,
+          category: form.category,
+          price: Number(form.price),
+          imageUrl: form.imageUrl,
+        },
+      })
+      setAiAdvice(advice)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setAiBusy(false)
+    }
   }
 
   const submitProduct = async (event) => {
@@ -565,7 +653,8 @@ const SellerDashboard = () => {
                         </div>
                         <p>{product.category} · Stock: {product.stock}</p>
                         <strong>{formatPrice(product.price, 'PKR')}</strong>
-                        {product.approvalNote && <small className="seller-approval-note">{product.approvalNote}</small>}
+                        <small className="seller-approval-note">Submitted {formatSubmittedAt(product.submittedAt || product.createdAt)}</small>
+                        {(product.rejectionReason || product.approvalNote) && <small className="seller-approval-note">{product.rejectionReason || product.approvalNote}</small>}
                         {(product.isFeatured || product.isHotSale) && (
                           <div className="seller-product-promotions">
                             {product.isFeatured && <span>Most Recommended</span>}
@@ -840,6 +929,25 @@ const SellerDashboard = () => {
               <header><div><p className="eyebrow">{editingProduct ? 'Update listing' : 'New listing'}</p><h2 id="seller-editor-title">{editingProduct ? 'Edit your product' : 'Add a product'}</h2></div><button type="button" className="icon-button" disabled={saving} onClick={closeEditor} aria-label="Close product form">×</button></header>
               <form onSubmit={submitProduct}>
                 <label>Product name<input required maxLength="140" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+                <div className="seller-ai-actions">
+                  <button type="button" className="secondary-button" disabled={aiBusy || !form.name.trim()} onClick={autoFillProductCopy}>
+                    {aiBusy ? <LoaderCircle className="spin" size={14} /> : <Sparkles size={14} />}
+                    {aiBusy ? 'Working…' : 'Auto-Fill with Alpha_MATX AI'}
+                  </button>
+                  <button type="button" className="secondary-button" disabled={aiBusy || !form.name.trim() || !form.price} onClick={checkProductListing}>
+                    <BadgeCheck size={14} /> Pre-check listing &amp; price
+                  </button>
+                </div>
+                {aiNotice && <p className="seller-ai-result" role="status">{aiNotice}</p>}
+                {aiAdvice && (
+                  <section className="seller-ai-result" aria-live="polite">
+                    <strong>Alpha_MATX preflight</strong>
+                    <p>{aiAdvice.advice}</p>
+                    {aiAdvice.priceGuide && <small>Similar approved products: {formatPrice(aiAdvice.priceGuide.minimum, 'PKR')} – {formatPrice(aiAdvice.priceGuide.maximum, 'PKR')} ({aiAdvice.priceGuide.comparableCount} listings)</small>}
+                    {aiAdvice.missingItems?.length > 0 && <ul>{aiAdvice.missingItems.map((item) => <li key={item}>{item}</li>)}</ul>}
+                    <small>AI feedback is advisory; the administrator makes the final approval decision.</small>
+                  </section>
+                )}
                 <div className="seller-form-row">
                   <label>Department<select required value={form.department} onChange={(event) => {
                     const department = departments.find(({ slug }) => slug === event.target.value)
@@ -878,6 +986,11 @@ const SellerDashboard = () => {
                   )}
                 </fieldset>
                 <label>Description<textarea required maxLength="3000" rows="4" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
+                <label>Search tags, one per line<textarea rows="2" maxLength="400" value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} /></label>
+                <div className="seller-form-row">
+                  <label>SEO title (optional)<input maxLength="140" value={form.seoTitle} onChange={(event) => setForm({ ...form, seoTitle: event.target.value })} /></label>
+                  <label>SEO description (optional)<textarea rows="2" maxLength="320" value={form.seoDescription} onChange={(event) => setForm({ ...form, seoDescription: event.target.value })} /></label>
+                </div>
                 <ImageCropUploader
                   value={form.imageUrl}
                   onChange={(imageUrl) => setForm((current) => ({ ...current, imageUrl }))}

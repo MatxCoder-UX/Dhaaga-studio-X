@@ -87,3 +87,44 @@ test('admin approval rejects inactive seller accounts without publishing', async
     Product.findOne = originalFindOne
   }
 })
+
+test('admin rejection records the required reason for the seller', async () => {
+  const productId = new mongoose.Types.ObjectId()
+  const product = {
+    seller: { isActive: true, isArchived: false },
+    approvalStatus: 'pending',
+    approvalNote: '',
+    rejectionReason: '',
+    isActive: true,
+    async save() {},
+  }
+  const originalFindOne = Product.findOne
+  Product.findOne = () => ({ populate: async () => product })
+  const response = createResponse()
+
+  try {
+    await reviewSellerProduct({
+      params: { id: productId.toString() },
+      body: { status: 'rejected', rejectionReason: 'Please add clear product photos.' },
+    }, response, (error) => { throw error })
+
+    assert.equal(response.statusCode, 200)
+    assert.equal(product.approvalStatus, 'rejected')
+    assert.equal(product.isActive, false)
+    assert.equal(product.rejectionReason, 'Please add clear product photos.')
+    assert.equal(product.approvalNote, 'Please add clear product photos.')
+  } finally {
+    Product.findOne = originalFindOne
+  }
+})
+
+test('admin cannot reject a seller listing without a clear reason', async () => {
+  const response = createResponse()
+  await reviewSellerProduct({
+    params: { id: new mongoose.Types.ObjectId().toString() },
+    body: { status: 'rejected', rejectionReason: 'no' },
+  }, response, (error) => { throw error })
+
+  assert.equal(response.statusCode, 400)
+  assert.match(response.body.message, /rejection reason/i)
+})

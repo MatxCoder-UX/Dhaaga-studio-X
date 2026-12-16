@@ -11,6 +11,8 @@ import { apiRequest } from './lib/api'
 import CartProvider from './context/CartContext'
 import WishlistProvider from './context/WishlistContext'
 import AuthTransition from './components/AuthTransition'
+import AlphaMatxAgent from './components/AlphaMatxAgent'
+import './components/alpha-matx-agent.css'
 
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
 const Cart = lazy(() => import('./pages/Cart'))
@@ -159,6 +161,7 @@ const App = () => (
         <BrowserRouter>
           <ScrollToTop />
           <ScrollRevealObserver />
+          <AlphaMatxAgent />
           <Suspense fallback={<AppLoader label="Arranging the details" />}>
             <Routes>
               <Route path="/" element={<Home />} />

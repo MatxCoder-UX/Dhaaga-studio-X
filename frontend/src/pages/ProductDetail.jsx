@@ -239,8 +239,8 @@ const ProductDetail = () => {
     <StoreLayout>
       {product ? (
         <SeoMetadata
-          title={`${product.name} | ${product.category || 'Everyday Essentials'} in Pakistan | Dhaaga Studio`}
-          description={`${product.description || product.name} Shop online in Pakistan at Dhaaga Studio.`}
+          title={product.seoTitle || `${product.name} | ${product.category || 'Everyday Essentials'} in Pakistan | Dhaaga Studio`}
+          description={product.seoDescription || `${product.description || product.name} Shop online in Pakistan at Dhaaga Studio.`}
           image={productImage}
           structuredData={productStructuredData}
           type="product"

@@ -54,7 +54,7 @@ export const getSitemap = async (_req, res, next) => {
   try {
     const products = await Product.find({
       isActive: true,
-      approvalStatus: { $nin: ['pending', 'rejected'] },
+      approvalStatus: 'approved',
     })
       .select('slug updatedAt')
       .lean();

@@ -1,0 +1,33 @@
+import { Router } from 'express';
+import {
+  chatWithAgent,
+  checkSellerProduct,
+  generateSellerProductCopy,
+  getAdminAiBriefing,
+} from '../controllers/aiController.js';
+import { requireAdmin, requireAuth, requireSeller, optionalAuth } from '../middleware/auth.js';
+import { createRequestRateLimit } from '../middleware/requestRateLimit.js';
+
+const router = Router();
+const customerAgentLimit = createRequestRateLimit({
+  keyScope: 'alpha-matx-agent',
+  limit: 20,
+  windowMs: 10 * 60 * 1000,
+});
+const sellerAgentLimit = createRequestRateLimit({
+  keyScope: 'alpha-matx-seller',
+  limit: 15,
+  windowMs: 10 * 60 * 1000,
+});
+const adminAgentLimit = createRequestRateLimit({
+  keyScope: 'alpha-matx-admin',
+  limit: 20,
+  windowMs: 10 * 60 * 1000,
+});
+
+router.post('/chat', optionalAuth, customerAgentLimit, chatWithAgent);
+router.post('/seller/product-copy', requireAuth, requireSeller, sellerAgentLimit, generateSellerProductCopy);
+router.post('/seller/product-check', requireAuth, requireSeller, sellerAgentLimit, checkSellerProduct);
+router.post('/admin/briefing', requireAuth, requireAdmin, adminAgentLimit, getAdminAiBriefing);
+
+export default router;

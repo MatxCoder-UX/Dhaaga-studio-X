@@ -19,6 +19,7 @@ import {
 } from '../services/safepayService.js';
 import { recordUserActivity } from '../services/userActivityService.js';
 import { createSellerSettlementSnapshots } from '../services/marketplaceService.js';
+import { scheduleOrderAudit } from '../services/orderAuditor.js';
 
 const releaseStock = async (reservedItems) => {
   await Promise.all(
@@ -274,7 +275,7 @@ export const placeOrder = async (req, res, next) => {
     const products = await Product.find({
       _id: { $in: productIds },
       isActive: true,
-      approvalStatus: { $nin: ['pending', 'rejected'] },
+      approvalStatus: 'approved',
     });
     if (products.length !== productIds.length) {
       return res.status(409).json({ message: 'One or more selected products are no longer available.' });
@@ -320,7 +321,7 @@ export const placeOrder = async (req, res, next) => {
         {
           _id: item.productId,
           isActive: true,
-          approvalStatus: { $nin: ['pending', 'rejected'] },
+          approvalStatus: 'approved',
           stock: { $gte: item.quantity },
         },
         { $inc: { stock: -item.quantity } },
@@ -375,6 +376,7 @@ export const placeOrder = async (req, res, next) => {
       paymentReference: transferPaymentMethods.includes(paymentMethod) ? paymentReference : '',
     });
     createdOrder = order;
+    scheduleOrderAudit(order._id);
     try {
       await recordUserActivity(req.user._id, 'order_placed', order.orderNumber);
     } catch (activityError) {

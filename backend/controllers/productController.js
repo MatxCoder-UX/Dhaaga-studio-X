@@ -7,7 +7,8 @@ import { createProductSaleHistoryEntry, recordProductSaleChange } from '../servi
 const slugify = (value) => value
   .toLowerCase()
   .trim()
-  .replace(/[^a-z0-9]+/g, '-')
+  .normalize('NFKC')
+  .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
   .replace(/^-|-$/g, '');
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -19,6 +20,27 @@ const readList = (value) => {
     .map((entry) => entry.trim())
     .filter(Boolean)
     .slice(0, 12);
+};
+
+const readTags = (value, existingTags = []) => {
+  const entries = value === undefined
+    ? existingTags
+    : Array.isArray(value)
+      ? value
+      : typeof value === 'string'
+        ? value.split(/\r?\n/)
+        : null;
+  if (!Array.isArray(entries) || entries.length > 12) {
+    return { error: 'Choose up to 12 product search tags.' };
+  }
+  if (entries.some((entry) => typeof entry !== 'string')) {
+    return { error: 'Each product search tag must be text.' };
+  }
+  const tags = entries.filter((entry) => typeof entry === 'string').map((entry) => entry.trim()).filter(Boolean);
+  if (tags.some((tag) => tag.length > 32)) {
+    return { error: 'Each product search tag must be 32 characters or fewer.' };
+  }
+  return { value: [...new Set(tags)] };
 };
 
 export const readProductColors = (value, existingColors = []) => {
@@ -103,6 +125,12 @@ export const readProductImages = (value, existingImages = []) => {
 export const readProduct = (body = {}, existingProduct = null, departments = productDepartments) => {
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const description = typeof body.description === 'string' ? body.description.trim() : '';
+  const seoTitle = body.seoTitle === undefined
+    ? existingProduct?.seoTitle || ''
+    : typeof body.seoTitle === 'string' ? body.seoTitle.trim() : '';
+  const seoDescription = body.seoDescription === undefined
+    ? existingProduct?.seoDescription || ''
+    : typeof body.seoDescription === 'string' ? body.seoDescription.trim() : '';
   const departmentSlug = typeof body.department === 'string'
     ? body.department.trim()
     : existingProduct?.department || '';
@@ -126,13 +154,18 @@ export const readProduct = (body = {}, existingProduct = null, departments = pro
   const productColors = readProductColors(body.colors, existingProduct?.colors || []);
   const productSizes = readProductSizes(body.sizes, existingProduct?.sizes || []);
   const productImages = readProductImages(body.images, existingProduct?.images || []);
+  const productTags = readTags(body.tags, existingProduct?.tags || []);
 
   if (productColors.error) return { error: productColors.error };
   if (productSizes.error) return { error: productSizes.error };
   if (productImages.error) return { error: productImages.error };
+  if (productTags.error) return { error: productTags.error };
 
   if (!name || !description || !department || !category) {
     return { error: 'Product name, description, department, and subcategory are required.' };
+  }
+  if (seoTitle.length > 140 || seoDescription.length > 320) {
+    return { error: 'SEO title must be 140 characters or fewer and SEO description 320 characters or fewer.' };
   }
   if (!department.subcategories.some((subcategory) => subcategory.name === category)) {
     return { error: 'Choose a subcategory that belongs to the selected department.' };
@@ -183,6 +216,9 @@ export const readProduct = (body = {}, existingProduct = null, departments = pro
       name,
       slug: slugify(name),
       description,
+      seoTitle,
+      seoDescription,
+      tags: productTags.value,
       features: readList(body.features),
       uses: readList(body.uses),
       material: typeof body.material === 'string' ? body.material.trim() : '',
@@ -226,7 +262,7 @@ export const getProductCategories = async (_req, res, next) => {
 
 export const getProducts = async (req, res, next) => {
   try {
-    const filter = { isActive: true, approvalStatus: { $nin: ['pending', 'rejected'] } };
+    const filter = { isActive: true, approvalStatus: 'approved' };
     const department = typeof req.query.department === 'string' ? req.query.department.trim() : '';
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
@@ -237,7 +273,7 @@ export const getProducts = async (req, res, next) => {
     if (category && category !== 'All') filter.category = category;
     if (search) {
       const safeSearch = new RegExp(escapeRegex(search), 'i');
-      filter.$or = [{ name: safeSearch }, { description: safeSearch }, { category: safeSearch }, { department: safeSearch }];
+      filter.$or = [{ name: safeSearch }, { description: safeSearch }, { category: safeSearch }, { department: safeSearch }, { tags: safeSearch }];
     }
     if (Number.isFinite(minPrice) || Number.isFinite(maxPrice)) {
       filter.price = {};
@@ -254,7 +290,7 @@ export const getProducts = async (req, res, next) => {
     const sort = sortMap[req.query.sort] || sortMap.featured;
     const products = await Product.find(filter)
       .sort(sort)
-      .select('name slug description department category brand imageUrl price compareAtPrice isHotSale saleDiscountPercent saleStartsAt saleEndsAt stock rating isFeatured createdAt sizes colors.name colors.isAvailable')
+      .select('name slug description seoTitle seoDescription tags department category brand imageUrl price compareAtPrice isHotSale saleDiscountPercent saleStartsAt saleEndsAt stock rating isFeatured createdAt sizes colors.name colors.isAvailable')
       .lean();
     return res.status(200).json(products);
   } catch (error) {
@@ -264,7 +300,7 @@ export const getProducts = async (req, res, next) => {
 
 export const getProductBySlug = async (req, res, next) => {
   try {
-    const publicProductFilter = { isActive: true, approvalStatus: { $nin: ['pending', 'rejected'] } };
+    const publicProductFilter = { isActive: true, approvalStatus: 'approved' };
     let product = await Product.findOne({ slug: req.params.slug, ...publicProductFilter }).select('-seller').lean();
     if (!product && mongoose.isValidObjectId(req.params.slug)) {
       product = await Product.findOne({ _id: req.params.slug, ...publicProductFilter }).select('-seller').lean();
@@ -296,6 +332,9 @@ export const createProduct = async (req, res, next) => {
 
     const product = await Product.create({
       ...result.value,
+      seller: null,
+      isAdminProduct: true,
+      approvalStatus: 'approved',
       saleHistory: result.value.isHotSale
         ? [createProductSaleHistoryEntry(result.value, result.value)]
         : [],
@@ -338,12 +377,12 @@ export const reviewSellerProduct = async (req, res, next) => {
     return res.status(400).json({ message: 'Select a valid product.' });
   }
   const status = req.body?.status;
-  const approvalNote = typeof req.body?.approvalNote === 'string' ? req.body.approvalNote.trim() : '';
+  const rejectionReason = typeof req.body?.rejectionReason === 'string' ? req.body.rejectionReason.trim() : '';
   if (!['approved', 'rejected'].includes(status)) {
     return res.status(400).json({ message: 'Choose approve or reject for this listing.' });
   }
-  if (approvalNote.length > 500) {
-    return res.status(400).json({ message: 'Review notes must be 500 characters or fewer.' });
+  if (status === 'rejected' && (rejectionReason.length < 5 || rejectionReason.length > 500)) {
+    return res.status(400).json({ message: 'Enter a clear rejection reason between 5 and 500 characters.' });
   }
   try {
     const product = await Product.findOne({
@@ -356,7 +395,9 @@ export const reviewSellerProduct = async (req, res, next) => {
       return res.status(409).json({ message: 'This seller account is inactive and its listing cannot be published.' });
     }
     product.approvalStatus = status;
-    product.approvalNote = approvalNote;
+    product.approvalNote = status === 'rejected' ? rejectionReason : '';
+    product.rejectionReason = status === 'rejected' ? rejectionReason : '';
+    product.submittedAt = product.submittedAt || product.createdAt || new Date();
     product.isActive = status === 'approved';
     await product.save();
     return res.status(200).json({

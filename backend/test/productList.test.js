@@ -50,12 +50,13 @@ test('public product lists select only fields required by collection cards', asy
   assert.deepEqual(response.body, expectedProducts);
   assert.deepEqual(findFilter, {
     isActive: true,
-    approvalStatus: { $nin: ['pending', 'rejected'] },
+    approvalStatus: 'approved',
   });
   assert.match(selectedFields, /\bname\b/);
   assert.match(selectedFields, /\bimageUrl\b/);
   assert.match(selectedFields, /\bprice\b/);
   assert.match(selectedFields, /\bcolors\.name\b/);
   assert.match(selectedFields, /\bsizes\b/);
+  assert.match(selectedFields, /\btags\b/);
   assert.doesNotMatch(selectedFields, /\bfeatures\b|\buses\b|\bmaterial\b|\bdimensions\b|\bcareInstructions\b/);
 });

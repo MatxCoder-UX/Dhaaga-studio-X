@@ -35,7 +35,7 @@ import {
   UserX,
   X,
 } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AppLoader from '../components/AppLoader'
 import AuthTransition from '../components/AuthTransition'
 import BrandLogo from '../components/BrandLogo'
@@ -53,6 +53,9 @@ const emptyProduct = {
   category: '',
   brand: 'Dhaaga',
   description: '',
+  seoTitle: '',
+  seoDescription: '',
+  tags: '',
   features: '',
   uses: '',
   material: '',
@@ -100,6 +103,23 @@ const statusTransitions = {
 }
 
 const LOW_STOCK_THRESHOLD = 5
+const adminNavigation = [
+  { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { key: 'products', label: 'Products', icon: Package },
+  { key: 'sellerRequests', label: 'Seller Requests', icon: ClipboardList },
+  { key: 'sales', label: 'Daily sales', icon: CalendarDays },
+  { key: 'productSales', label: 'Product sales', icon: BadgePercent },
+  { key: 'suppliers', label: 'Supplier purchases', icon: ReceiptText },
+  { key: 'coupons', label: 'Coupons', icon: Tag },
+  { key: 'cookieConsent', label: 'Cookie consent', icon: ShieldCheck },
+  { key: 'orders', label: 'Orders', icon: ClipboardList },
+  { key: 'settlements', label: 'Seller settlements', icon: CircleDollarSign },
+  { key: 'complaints', label: 'Complaints', icon: MessageCircle },
+  { key: 'reviews', label: 'Customer reviews', icon: Star },
+  { key: 'customers', label: 'Customers & sellers', icon: Users },
+  { key: 'archived', label: 'Archived customers', icon: Archive },
+  { key: 'contact', label: 'Contact details', icon: Contact },
+]
 const formatDate = (date) => date ? new Date(date).toLocaleString() : 'Not yet'
 const formatComplaintDate = (date) => {
   if (!date) return 'Not recorded'
@@ -198,8 +218,12 @@ const SaleScheduleStatus = ({ startsAt, endsAt }) => {
 
 const AdminDashboard = () => {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { user, logout } = useAuth()
-  const [activeSection, setActiveSection] = useState('overview')
+  const requestedSection = searchParams.get('section')
+  const activeSection = adminNavigation.some(({ key }) => key === requestedSection)
+    ? requestedSection
+    : 'overview'
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [overview, setOverview] = useState(null)
   const [products, setProducts] = useState([])
@@ -234,6 +258,8 @@ const AdminDashboard = () => {
   const [userForm, setUserForm] = useState({ name: '', username: '', email: '', password: '' })
   const [customerDetails, setCustomerDetails] = useState(null)
   const [productDetails, setProductDetails] = useState(null)
+  const [rejectionEditor, setRejectionEditor] = useState(null)
+  const [rejectionReason, setRejectionReason] = useState('')
   const [deletingUser, setDeletingUser] = useState(null)
   const [deleteMode, setDeleteMode] = useState('archive')
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
@@ -295,6 +321,13 @@ const AdminDashboard = () => {
     }))
   }
   const reviewProduct = async (product, status) => {
+    if (status === 'rejected') {
+      setRejectionEditor(product)
+      setRejectionReason(product.rejectionReason || '')
+      setError('')
+      setNotice('')
+      return
+    }
     setError('')
     setNotice('')
     setIsWorking(true)
@@ -304,11 +337,37 @@ const AdminDashboard = () => {
         auth: true,
         body: {
           status,
-          approvalNote: status === 'rejected' ? 'Please update the listing details and submit it again.' : '',
         },
       })
       setProducts((current) => current.map((item) => item._id === product._id ? data.product : item))
       setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setIsWorking(false)
+    }
+  }
+  const confirmProductRejection = async (event) => {
+    event.preventDefault()
+    if (!rejectionEditor) return
+    const reason = rejectionReason.trim()
+    if (reason.length < 5 || reason.length > 500) {
+      setError('Enter a clear rejection reason between 5 and 500 characters.')
+      return
+    }
+    setError('')
+    setNotice('')
+    setIsWorking(true)
+    try {
+      const data = await apiRequest(`/products/admin/${rejectionEditor._id}/approval`, {
+        method: 'PATCH',
+        auth: true,
+        body: { status: 'rejected', rejectionReason: reason },
+      })
+      setProducts((current) => current.map((item) => item._id === rejectionEditor._id ? data.product : item))
+      setNotice(data.message)
+      setRejectionEditor(null)
+      setRejectionReason('')
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -524,7 +583,10 @@ const AdminDashboard = () => {
     return !query || `${product.name} ${product.brand || ''} ${product.description || ''} ${product.features?.join(' ') || ''} ${product.uses?.join(' ') || ''} ${product.seller?.name || ''} ${product.seller?.email || ''} ${product.category || ''} ${product.department || ''} ${product.material || ''}`
       .toLowerCase()
       .includes(query)
-  })
+  }).sort((left, right) => (
+    new Date(right.submittedAt || right.createdAt).getTime()
+    - new Date(left.submittedAt || left.createdAt).getTime()
+  ))
   const productDetailPurchases = productDetails?.purchases
     .map((purchase) => ({
       ...purchase,
@@ -539,7 +601,7 @@ const AdminDashboard = () => {
       .toLowerCase()
       .includes(query)
   })
-  const approvalCount = pendingProductCount + categoryRequests.length
+  const approvalCount = categoryRequests.length
   const activeDepartment = departmentCatalog.find(({ slug }) => slug === form.department)
   const overviewRevenueMax = Math.max(0, ...(overviewSales?.days || []).map(({ revenue }) => revenue))
   const overviewSalesPoints = useMemo(() => {
@@ -585,6 +647,7 @@ const AdminDashboard = () => {
   const sectionTitle = useMemo(() => ({
     overview: 'Overview',
     products: 'Products',
+    sellerRequests: 'Seller Requests',
     sales: 'Daily sales',
     productSales: 'Product sales',
     suppliers: 'Supplier purchases',
@@ -760,6 +823,9 @@ const AdminDashboard = () => {
       category: product.category,
       brand: product.brand,
       description: product.description,
+      seoTitle: product.seoTitle || '',
+      seoDescription: product.seoDescription || '',
+      tags: (product.tags || []).join('\n'),
       features: (product.features || []).join('\n'),
       uses: (product.uses || []).join('\n'),
       material: product.material || '',
@@ -1343,8 +1409,11 @@ const AdminDashboard = () => {
 
   const switchSection = (section) => {
     setMobileNavOpen(false)
+    if (!adminNavigation.some(({ key }) => key === section)) return
+    if (section !== activeSection || searchParams.get('section') !== section) {
+      navigate(`/admin?section=${encodeURIComponent(section)}`, { replace: true })
+    }
     if (section === activeSection) return
-    setActiveSection(section)
     setContactLoading(section === 'contact')
     setCouponLoading(section === 'coupons')
     setSalesLoading(section === 'sales')
@@ -1360,6 +1429,18 @@ const AdminDashboard = () => {
     sectionTimer.current = window.setTimeout(() => setIsSectionLoading(false), 350)
   }
 
+  useEffect(() => {
+    const onCouponCreated = () => {
+      apiRequest('/coupons/admin', { auth: true })
+        .then(setCoupons)
+        .catch((requestError) => setError(requestError.message))
+    }
+    window.addEventListener('alpha-matx-coupon-created', onCouponCreated)
+    return () => {
+      window.removeEventListener('alpha-matx-coupon-created', onCouponCreated)
+    }
+  }, [navigate])
+
   const signOut = () => {
     setSignOutActive(true)
     window.setTimeout(() => {
@@ -1367,23 +1448,6 @@ const AdminDashboard = () => {
       navigate('/')
     }, 3000)
   }
-
-  const navigation = [
-    { key: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { key: 'products', label: 'Products', icon: Package },
-    { key: 'sales', label: 'Daily sales', icon: CalendarDays },
-    { key: 'productSales', label: 'Product sales', icon: BadgePercent },
-    { key: 'suppliers', label: 'Supplier purchases', icon: ReceiptText },
-    { key: 'coupons', label: 'Coupons', icon: Tag },
-    { key: 'cookieConsent', label: 'Cookie consent', icon: ShieldCheck },
-    { key: 'orders', label: 'Orders', icon: ClipboardList },
-    { key: 'settlements', label: 'Seller settlements', icon: CircleDollarSign },
-    { key: 'complaints', label: 'Complaints', icon: MessageCircle },
-    { key: 'reviews', label: 'Customer reviews', icon: Star },
-    { key: 'customers', label: 'Customers & sellers', icon: Users },
-    { key: 'archived', label: 'Archived customers', icon: Archive },
-    { key: 'contact', label: 'Contact details', icon: Contact },
-  ]
 
   return (
     <div className="admin-shell">
@@ -1408,12 +1472,13 @@ const AdminDashboard = () => {
         </div>
         <p className="admin-nav-label">WORKSPACE</p>
         <nav id="admin-section-navigation" className={`admin-nav${mobileNavOpen ? ' is-mobile-open' : ''}`} aria-label="Admin sections">
-          {navigation.map(({ key, label, icon: Icon }) => (
+          {adminNavigation.map(({ key, label, icon: Icon }) => (
             <button type="button" className={`admin-nav-item${activeSection === key ? ' active' : ''}${key === 'complaints' ? ' complaints-nav-item' : ''}`} key={key} onClick={() => switchSection(key)}>
               <Icon size={18} /><span>{label}</span>
               {key === 'orders' && overview?.stats?.orders > 0 && <small>{overview.stats.orders}</small>}
               {key === 'products' && lowStockProducts.length > 0 && <small className="low-stock-count">{lowStockProducts.length}</small>}
               {key === 'products' && approvalCount > 0 && <small className="approval-count">{approvalCount}</small>}
+              {key === 'sellerRequests' && pendingProductCount > 0 && <small className="approval-count">{pendingProductCount}</small>}
               {key === 'archived' && archivedUsers.length > 0 && <small>{archivedUsers.length}</small>}
               {key === 'complaints' && pendingComplaintCount > 0 && <small>{pendingComplaintCount}</small>}
             </button>
@@ -1559,37 +1624,6 @@ const AdminDashboard = () => {
           {!loading && activeSection === 'products' && (
             <section className="admin-panel full-panel">
               <div className="panel-heading"><div><span className="eyebrow">Your catalog</span><h2>Manage products</h2></div><button className="primary-button compact-button" type="button" disabled={departmentCatalogLoading || !departmentCatalog.length} onClick={() => openEditor()}><Plus size={16} /> Add product</button></div>
-              <section className="product-review-queue" aria-label="Pending seller product approvals">
-                  <div className="panel-heading">
-                    <div><span className="eyebrow">Seller requests</span><h3>Product approvals</h3></div>
-                    <span className="panel-count">{pendingProductCount} pending</span>
-                  </div>
-                  <label className="product-review-search">
-                    <Search size={15} aria-hidden="true" />
-                    <input
-                      type="search"
-                      aria-label="Search pending product approvals"
-                      value={approvalSearch}
-                      onChange={(event) => setApprovalSearch(event.target.value)}
-                      placeholder="Search pending products or sellers..."
-                    />
-                  </label>
-                  {pendingProductCount === 0 ? <p className="table-empty">There are no pending seller product requests.</p> : pendingSellerProducts.length ? pendingSellerProducts.map((product) => (
-                    <article className="product-review-item" key={product._id}>
-                      <img src={resolveMediaUrl(product.imageUrl)} alt="" />
-                      <div className="product-review-copy">
-                        <strong>{product.name}</strong>
-                        <span>{product.category} · {formatPrice(product.price)} · Stock {product.stock}</span>
-                        <small>{product.seller?.name || 'Seller'} · {product.seller?.email || 'No email'} · {formatDate(product.updatedAt)}</small>
-                      </div>
-                      <div className="table-actions">
-                        <button type="button" className="small-action" onClick={() => openProductDetails(product)}><Eye size={13} aria-hidden="true" /><span>Details</span></button>
-                        <button type="button" className="small-action" disabled={isWorking} onClick={() => reviewProduct(product, 'approved')}>Approve</button>
-                        <button type="button" className="small-action danger" disabled={isWorking} onClick={() => reviewProduct(product, 'rejected')}>Reject</button>
-                      </div>
-                    </article>
-                  )) : <p className="table-empty">No pending products match that search.</p>}
-              </section>
               {categoryRequests.length > 0 && (
                 <section className="category-review-queue" aria-label="Pending seller category approvals">
                   <div className="panel-heading"><div><span className="eyebrow">Seller requests</span><h3>Category approvals</h3></div><span className="panel-count">{categoryRequests.length} pending</span></div>
@@ -1635,6 +1669,66 @@ const AdminDashboard = () => {
                 </tr>)}
                 {displayedProducts.length === 0 && <tr><td className="table-empty" colSpan="7">{products.length ? 'No products match your search.' : 'No products in your catalog yet.'}</td></tr>}
               </tbody></table></div>
+            </section>
+          )}
+
+          {rejectionEditor && (
+            <div className="modal-backdrop" onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !isWorking) {
+                setRejectionEditor(null)
+                setRejectionReason('')
+                setError('')
+              }
+            }}>
+              <section className="user-editor" role="dialog" aria-modal="true" aria-labelledby="seller-rejection-title">
+                <div className="editor-heading">
+                  <div><p className="eyebrow">Seller product review</p><h2 id="seller-rejection-title">Reject {rejectionEditor.name}?</h2></div>
+                  <button type="button" className="icon-button" disabled={isWorking} aria-label="Close rejection form" onClick={() => setRejectionEditor(null)}><X size={20} /></button>
+                </div>
+                <p className="delete-user-copy">Give the seller a clear reason so they can correct and resubmit the listing.</p>
+                <form className="editor-form" onSubmit={confirmProductRejection}>
+                  <label className="editor-wide">Rejection reason<textarea required minLength={5} maxLength={500} rows={4} value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} /></label>
+                  {error && <FeedbackMessage message={error} onDismiss={() => setError('')} className="form-error editor-wide" />}
+                  <div className="editor-actions editor-wide">
+                    <button type="button" className="secondary-button" disabled={isWorking} onClick={() => { setRejectionEditor(null); setError('') }}>Cancel</button>
+                    <button type="submit" className="primary-button destructive-button" disabled={isWorking || rejectionReason.trim().length < 5}>Confirm rejection</button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
+
+          {!loading && activeSection === 'sellerRequests' && (
+            <section className="admin-panel full-panel">
+              <div className="panel-heading">
+                <div><span className="eyebrow">Marketplace review</span><h2>Seller product requests</h2></div>
+                <span className="panel-count">{pendingProductCount} pending</span>
+              </div>
+              <label className="product-review-search">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Search pending product approvals"
+                  value={approvalSearch}
+                  onChange={(event) => setApprovalSearch(event.target.value)}
+                  placeholder="Search products or sellers..."
+                />
+              </label>
+              {pendingProductCount === 0 ? <p className="table-empty">There are no pending seller product requests.</p> : pendingSellerProducts.length ? pendingSellerProducts.map((product) => (
+                <article className="product-review-item" key={product._id}>
+                  <img src={resolveMediaUrl(product.imageUrl)} alt="" />
+                  <div className="product-review-copy">
+                    <strong>{product.name}</strong>
+                    <span>{product.category} · {formatPrice(product.price)} · Stock {product.stock}</span>
+                    <small>{product.seller?.name || 'Seller'} · {product.seller?.email || 'No email'} · Submitted {formatComplaintDate(product.submittedAt || product.createdAt)}</small>
+                  </div>
+                  <div className="table-actions">
+                    <button type="button" className="small-action" onClick={() => openProductDetails(product)}><Eye size={13} aria-hidden="true" /><span>Details</span></button>
+                    <button type="button" className="small-action" disabled={isWorking} onClick={() => reviewProduct(product, 'approved')}>Approve &amp; publish</button>
+                    <button type="button" className="small-action danger" disabled={isWorking} onClick={() => reviewProduct(product, 'rejected')}>Reject</button>
+                  </div>
+                </article>
+              )) : <p className="table-empty">No pending products match that search.</p>}
             </section>
           )}
 
@@ -2027,7 +2121,13 @@ const AdminDashboard = () => {
                   <td><span className="table-subline">{order.paymentMethod === 'safepay' ? 'Safepay card' : (order.paymentMethod || 'cash_on_delivery').replace(/_/g, ' ')}</span><select className={`status-select payment-status-${order.paymentStatus || 'unpaid'}`} value={order.paymentStatus || 'unpaid'} onChange={(event) => changeOrderPaymentStatus(order, event.target.value)} aria-label={`Update payment status for ${order.orderNumber}`}>
                     {['unpaid', 'pending', 'paid', 'failed'].map((status) => <option value={status} key={status}>{status}</option>)}
                   </select>{order.paymentReference && <small className="table-subline">Ref: {order.paymentReference}</small>}
-                  {(order.paymentStatus === 'pending' || (order.paymentMethod === 'cash_on_delivery' && order.paymentStatus === 'unpaid')) && <button type="button" className="small-action payment-confirm-button" disabled={isWorking} onClick={() => changeOrderPaymentStatus(order, 'paid')}>Confirm payment</button>}</td>
+                  {(order.paymentStatus === 'pending' || (order.paymentMethod === 'cash_on_delivery' && order.paymentStatus === 'unpaid')) && <button type="button" className="small-action payment-confirm-button" disabled={isWorking} onClick={() => changeOrderPaymentStatus(order, 'paid')}>Confirm payment</button>}
+                  <details className="order-ai-audit">
+                    <summary>AI audit · {order.aiAudit?.status === 'completed' ? order.aiAudit.riskLevel : order.aiAudit?.status || 'pending'}</summary>
+                    <p>{order.aiAudit?.aiSummary || 'Automated review is pending.'}</p>
+                    <small>Location verification: not performed</small>
+                  </details>
+                  </td>
                   <td>{formatDate(order.createdAt)}</td>
                   <td><select className={`status-select status-${order.status}`} value={order.status} disabled={!statusTransitions[order.status].length} onChange={(event) => changeOrderStatus(order, event.target.value)} aria-label={`Update status for ${order.orderNumber}`}>
                     <option value={order.status}>{order.status}</option>{statusTransitions[order.status].map((status) => <option value={status} key={status}>{status}</option>)}
@@ -2456,6 +2556,9 @@ const AdminDashboard = () => {
                 )}
               </fieldset>
               <label className="editor-wide">Product description<textarea rows="4" required maxLength={3000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
+              <label>Search tags, one per line<textarea rows="2" maxLength={400} value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} /></label>
+              <label>SEO title<input maxLength={140} value={form.seoTitle} onChange={(event) => setForm({ ...form, seoTitle: event.target.value })} /></label>
+              <label className="editor-wide">SEO description<textarea rows="2" maxLength={320} value={form.seoDescription} onChange={(event) => setForm({ ...form, seoDescription: event.target.value })} /></label>
               <label>Features<textarea rows="3" maxLength={2160} placeholder="One feature per line" value={form.features} onChange={(event) => setForm({ ...form, features: event.target.value })} /></label>
               <label>Ways to use<textarea rows="3" maxLength={2160} placeholder="One suggested use per line" value={form.uses} onChange={(event) => setForm({ ...form, uses: event.target.value })} /></label>
               <label>Material / finish<input maxLength={250} value={form.material} onChange={(event) => setForm({ ...form, material: event.target.value })} /></label>
@@ -2551,7 +2654,7 @@ const AdminDashboard = () => {
                   <div><small>Seller email / account code</small><strong>{productDetails.product.seller?.email || 'Not provided'} · {productDetails.product.seller?.accountCode || 'N/A'}</strong></div>
                   <div><small>Department / category</small><strong>{departmentCatalog.find(({ slug }) => slug === productDetails.product.department)?.name || productDetails.product.department || 'Not set'} · {productDetails.product.category || 'Not set'}</strong></div>
                   <div><small>Brand / price / stock</small><strong>{productDetails.product.brand || 'Not set'} · {formatPrice(productDetails.product.price)} · {productDetails.product.stock} units</strong></div>
-                  <div><small>Listing submitted</small><strong>{formatDate(productDetails.product.updatedAt)}</strong></div>
+                  <div><small>Listing submitted</small><strong>{formatComplaintDate(productDetails.product.submittedAt || productDetails.product.createdAt)}</strong></div>
                   <div><small>Promotion</small><strong>{productDetails.product.isHotSale ? `${productDetails.product.saleDiscountPercent || 0}% sale` : 'No sale'}</strong></div>
                 </div>
               </div>

@@ -1,0 +1,72 @@
+import { GoogleGenAI } from '@google/genai';
+
+export const GEMINI_PRIMARY_MODEL = 'gemini-4-neon';
+export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+
+export class GeminiConfigurationError extends Error {
+  constructor() {
+    super('Gemini is not configured. Set GEMINI_API_KEY in the backend environment.');
+    this.name = 'GeminiConfigurationError';
+    this.code = 'GEMINI_API_KEY_MISSING';
+  }
+}
+
+export class GeminiResponseError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'GeminiResponseError';
+    this.code = 'GEMINI_INVALID_RESPONSE';
+  }
+}
+
+const isRetryableModelError = (error) => {
+  const status = Number(error?.status || error?.statusCode || error?.httpStatusCode);
+  const code = String(error?.code || error?.message || '').toUpperCase();
+  return status === 429 || status === 503
+    || /RESOURCE_EXHAUSTED|RATE.?LIMIT|TOO MANY REQUESTS|SERVICE_UNAVAILABLE|MODEL_OVERLOADED|\b429\b/.test(code);
+};
+
+const parseInteractionOutput = (interaction) => {
+  if (typeof interaction?.output_text !== 'string' || !interaction.output_text.trim()) {
+    throw new GeminiResponseError('Gemini returned an empty response.');
+  }
+  try {
+    return JSON.parse(interaction.output_text);
+  } catch {
+    throw new GeminiResponseError('Gemini returned an invalid structured response.');
+  }
+};
+
+export const generateStructuredResponse = async ({
+  input,
+  systemInstruction,
+  schema,
+  client: injectedClient,
+  apiKey = process.env.GEMINI_API_KEY,
+}) => {
+  if (!injectedClient && !apiKey) throw new GeminiConfigurationError();
+  const client = injectedClient || new GoogleGenAI({ apiKey });
+  const models = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL];
+
+  for (let index = 0; index < models.length; index += 1) {
+    try {
+      const interaction = await client.interactions.create({
+        model: models[index],
+        input,
+        system_instruction: systemInstruction,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema,
+        },
+        store: false,
+      });
+      return { data: parseInteractionOutput(interaction), model: models[index] };
+    } catch (error) {
+      if (index === 0 && isRetryableModelError(error)) continue;
+      throw error;
+    }
+  }
+
+  throw new Error('Gemini models are temporarily unavailable.');
+};

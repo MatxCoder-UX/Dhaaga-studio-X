@@ -174,7 +174,7 @@ export const getSellerDashboard = async (req, res, next) => {
       Product.find({
         seller: sellerId,
         isActive: true,
-        approvalStatus: { $nin: ['pending', 'rejected'] },
+        approvalStatus: 'approved',
         stock: { $lte: 5 },
       })
         .select('name stock imageUrl')
@@ -184,7 +184,7 @@ export const getSellerDashboard = async (req, res, next) => {
       Product.countDocuments({
         seller: sellerId,
         isActive: true,
-        approvalStatus: { $nin: ['pending', 'rejected'] },
+        approvalStatus: 'approved',
         stock: { $lte: 5 },
       }),
     ]);
@@ -260,9 +260,12 @@ export const createSellerProduct = async (req, res, next) => {
     const product = await Product.create({
       ...result.value,
       seller: req.user._id,
+      isAdminProduct: false,
       isActive: true,
       approvalStatus: 'pending',
+      submittedAt: new Date(),
       approvalNote: '',
+      rejectionReason: '',
       saleHistory: result.value.isHotSale
         ? [createProductSaleHistoryEntry(result.value, result.value)]
         : [],
@@ -299,7 +302,9 @@ export const updateSellerProduct = async (req, res, next) => {
       seller: req.user._id,
       isActive: product.isActive,
       approvalStatus: 'pending',
+      submittedAt: new Date(),
       approvalNote: '',
+      rejectionReason: '',
     });
     await product.save();
     return res.status(200).json({ message: 'Your product changes were sent for administrator approval.', product });
