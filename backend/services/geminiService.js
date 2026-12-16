@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 
-export const GEMINI_PRIMARY_MODEL = 'gemini-4-hydrogen';
+export const GEMINI_PRIMARY_MODEL = 'gemini-4-neon';
 export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const MODEL_TIMEOUT_MS = 8_000;
 
