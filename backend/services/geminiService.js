@@ -100,3 +100,73 @@ export const generateStructuredResponse = async ({
 
   throw new Error('Gemini models are temporarily unavailable.');
 };
+
+export const generateStreamingResponse = async ({
+  input,
+  systemInstruction,
+  schema,
+  onText,
+  generationConfig = { max_output_tokens: 512, thinking_level: 'low' },
+  timeoutMs = MODEL_TIMEOUT_MS,
+  client: injectedClient,
+  apiKey = process.env.GEMINI_API_KEY,
+}) => {
+  if (!injectedClient && !apiKey) throw new GeminiConfigurationError();
+  const client = injectedClient || new GoogleGenAI({ apiKey });
+  const models = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL];
+
+  for (let index = 0; index < models.length; index += 1) {
+    let accumulated = '';
+    try {
+      const controller = new AbortController();
+      let timedOut = false;
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+
+      try {
+        const stream = await client.interactions.create({
+          model: models[index],
+          input,
+          system_instruction: systemInstruction,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema,
+          },
+          generation_config: generationConfig,
+          store: false,
+          stream: true,
+        }, { signal: controller.signal });
+
+        for await (const event of stream) {
+          if (event.event_type === 'step.delta' && event.delta?.type === 'text') {
+            accumulated += event.delta.text;
+            onText?.(event.delta.text, accumulated);
+          }
+        }
+      } catch (error) {
+        if (timedOut) {
+          const timeoutError = new Error('Gemini request timed out.');
+          timeoutError.name = 'TimeoutError';
+          throw timeoutError;
+        }
+        throw error;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      try {
+        return { data: JSON.parse(accumulated), model: models[index] };
+      } catch {
+        throw new GeminiResponseError('Gemini returned an invalid structured response.');
+      }
+    } catch (error) {
+      if (index === 0 && isRetryableModelError(error)) continue;
+      throw error;
+    }
+  }
+
+  throw new Error('Gemini models are temporarily unavailable.');
+};

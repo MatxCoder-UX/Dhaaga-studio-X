@@ -19,10 +19,11 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import useAuth from '../context/useAuth'
 import { useCart } from '../context/useCart'
 import ImageCropUploader from './ImageCropUploader'
-import { apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
+import { API_URL, apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
 
 const speechLanguages = [
   { value: 'auto', label: 'Auto (browser)' },
+  { value: 'en-PK', label: 'Roman Urdu / English-PK' },
   { value: 'en-US', label: 'English' },
   { value: 'ur-PK', label: 'Urdu' },
   { value: 'pa-IN', label: 'Punjabi' },
@@ -369,8 +370,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
       .filter((entry) => entry.role === 'user' || entry.role === 'assistant')
       .slice(-4)
       .map(({ role, content: entryContent }) => ({ role, content: entryContent }))
-    const nextMessages = [...messages, { id: `${Date.now()}-user`, role: 'user', content }]
-    setMessages(nextMessages)
+    setMessages((current) => [...current, { id: `${Date.now()}-user`, role: 'user', content }])
     setBusy(true)
     try {
       if (isSeller && pendingSellerDraft && isAffirmativeConfirmation(content)) {
@@ -378,16 +378,68 @@ const AlphaMatxAgentPanel = ({ user }) => {
         if (result) speak(result.message)
         return
       }
-      const data = await apiRequest('/ai/chat', {
+      const assistantId = `${Date.now()}-assistant-stream`
+      setMessages((current) => [...current, {
+        id: assistantId,
+        role: 'assistant',
+        content: '',
+      }])
+
+      const token = localStorage.getItem('ecommerce-token')
+      const response = await fetch(`${API_URL}/ai/chat/stream`, {
         method: 'POST',
-        auth: true,
-        body: {
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
           message: content,
           history,
           currentProductSlug: readCurrentProductSlug(location.pathname),
           ...(isSeller && pendingSellerDraft ? { pendingProductDraft: pendingSellerDraft } : {}),
-        },
+        }),
       })
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.message || 'The AI assistant could not complete this request.')
+      }
+
+      if (!response.body) throw new Error('Streaming is not supported by this browser.')
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let streamingReply = ''
+      let streamingSpeechBuffer = ''
+      let finalData = null
+      while (true) {
+        const { done, value } = await reader.read()
+        buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+        for (const line of lines) {
+          if (!line.trim()) continue
+          const eventData = JSON.parse(line)
+          if (eventData.type === 'reply') {
+            streamingReply += eventData.text
+            streamingSpeechBuffer += eventData.text
+            setMessages((current) => current.map((entry) => (
+              entry.id === assistantId ? { ...entry, content: streamingReply } : entry
+            )))
+            if (/[.!?।؟]\s*$/.test(streamingSpeechBuffer) || streamingSpeechBuffer.length >= 180) {
+              speak(streamingSpeechBuffer.trim())
+              streamingSpeechBuffer = ''
+            }
+          } else if (eventData.type === 'done') {
+            finalData = eventData
+          } else if (eventData.type === 'error') {
+            throw new Error(eventData.message)
+          }
+        }
+        if (done) break
+      }
+      if (!finalData) throw new Error('The AI assistant returned no final response.')
+
+      const data = finalData
       const approveImmediately = data.action?.type === 'approve_seller_product' && isExplicitApproval(content)
       const assistantMessage = {
         id: `${Date.now()}-assistant`,
@@ -399,13 +451,17 @@ const AlphaMatxAgentPanel = ({ user }) => {
         recommendedSize: data.recommendedSize || '',
         pendingRequests: data.pendingRequests || [],
       }
-      setMessages((current) => [...current, assistantMessage])
+      setMessages((current) => current.map((entry) => (
+        entry.id === assistantId
+          ? { ...assistantMessage, id: assistantId, content: data.reply || streamingReply }
+          : entry
+      )))
       if (data.action?.type === 'approve_seller_product' && !approveImmediately) {
         setError('For safety, say “approve” with the product name or use the confirmation button.')
       } else {
         await executeAction(data.action, data.products || [])
       }
-      speak(data.reply)
+      if (streamingSpeechBuffer.trim()) speak(streamingSpeechBuffer.trim())
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -454,7 +510,9 @@ const AlphaMatxAgentPanel = ({ user }) => {
     }
     if (speechRecognitionRef.current) speechRecognitionRef.current.stop()
     const recognition = new Recognition()
-    recognition.lang = speechLanguage === 'auto' ? navigator.language || 'en-US' : speechLanguage
+    recognition.lang = speechLanguage === 'auto'
+      ? 'en-PK'
+      : speechLanguage
     recognition.continuous = forceLive || liveVoiceRef.current
     recognition.interimResults = true
     recognition.maxAlternatives = 1

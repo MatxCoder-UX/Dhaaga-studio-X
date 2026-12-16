@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   generateStructuredResponse,
+  generateStreamingResponse,
   GEMINI_FALLBACK_MODEL,
   GEMINI_PRIMARY_MODEL,
   GeminiConfigurationError,
@@ -65,6 +66,32 @@ test('Gemini rate limits fall back to the configured low-latency model', async (
   assert.deepEqual(requestedModels, [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL]);
   assert.equal(result.model, GEMINI_FALLBACK_MODEL);
   assert.deepEqual(result.data, { reply: 'ready' });
+});
+
+test('Gemini streaming returns text deltas and the final structured JSON', async () => {
+  const deltas = [];
+  const client = {
+    interactions: {
+      async create() {
+        return (async function* () {
+          yield { event_type: 'step.delta', delta: { type: 'text', text: '{"reply":"' } };
+          yield { event_type: 'step.delta', delta: { type: 'text', text: 'Haan, main ready hoon","intent":"general"}' } };
+        })();
+      },
+    },
+  };
+
+  const result = await generateStreamingResponse({
+    input: 'Assalam o alaikum',
+    systemInstruction: 'Reply in the user language.',
+    schema,
+    client,
+    onText: (_delta, accumulated) => deltas.push(accumulated),
+  });
+
+  assert.equal(result.data.reply, 'Haan, main ready hoon');
+  assert.equal(result.data.intent, 'general');
+  assert.equal(deltas.length, 2);
 });
 
 test('Gemini timeouts fall back to the configured low-latency model', async () => {

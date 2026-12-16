@@ -1,6 +1,6 @@
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
-import { generateStructuredResponse } from '../services/geminiService.js';
+import { generateStructuredResponse, generateStreamingResponse } from '../services/geminiService.js';
 import { getApprovedProductDepartments } from '../services/productCategories.js';
 
 const productDraftSchema = {
@@ -481,6 +481,153 @@ export const chatWithAgent = async (req, res) => {
     });
   } catch (error) {
     return responseError(res, error);
+  }
+};
+
+const extractStreamingReply = (rawJson, previousLength = 0) => {
+  const field = rawJson.match(/"reply"\s*:\s*"((?:\\.|[^"\\])*)/);
+  if (!field) return { text: '', cumulative: '' };
+  const encoded = field[1];
+  let cumulative = '';
+  try {
+    cumulative = JSON.parse(`"${encoded}"`);
+  } catch {
+    cumulative = encoded
+      .replace(/\\n/g, '\n')
+      .replace(/\\r/g, '\r')
+      .replace(/\\t/g, '\t')
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\');
+  }
+  return { text: cumulative.slice(previousLength), cumulative };
+};
+
+export const chatWithAgentStream = async (req, res) => {
+  const message = cleanString(req.body?.message, 1200);
+  if (!message) return res.status(400).json({ message: 'Write a message for Alpha_MATX Agent.' });
+  const history = req.body?.history === undefined ? [] : req.body.history;
+  if (!Array.isArray(history) || history.length > 8 || history.some((entry) => (
+    !entry || !['user', 'assistant'].includes(entry.role)
+    || typeof entry.content !== 'string'
+    || entry.content.length > 1200
+  ))) {
+    return res.status(400).json({ message: 'Conversation history is invalid.' });
+  }
+
+  const role = req.user?.role === 'admin'
+    ? 'administrator'
+    : req.user?.accountType === 'seller'
+      ? 'seller'
+      : 'customer';
+  const input = {
+    audience: role,
+    history: history.slice(-4).map(({ role: historyRole, content }) => ({
+      role: historyRole,
+      content: content.slice(0, 1200),
+    })),
+    message,
+  };
+
+  let productCategories = [];
+  let pendingRequests = [];
+  if (role === 'seller') {
+    input.sellerSummary = await getSellerAssistantSummary(req.user._id);
+    productCategories = await getApprovedProductDepartments();
+    input.productCategories = productCategories.map(({ slug, name, subcategories }) => ({
+      slug,
+      name,
+      subcategories: subcategories.map(({ slug: categorySlug, name: categoryName }) => ({
+        slug: categorySlug,
+        name: categoryName,
+      })),
+    }));
+    const draft = req.body?.pendingProductDraft;
+    if (draft && typeof draft === 'object' && !Array.isArray(draft)) {
+      input.pendingProductDraft = safeSellerProductDraft(draft, productCategories);
+    }
+  } else if (role === 'administrator') {
+    pendingRequests = await findPendingSellerProducts();
+    input.pendingSellerRequests = pendingRequests;
+  }
+
+  let currentProduct = null;
+  const currentProductSlug = cleanString(req.body?.currentProductSlug, 140);
+  if (currentProductSlug && role === 'customer') {
+    currentProduct = await Product.findOne({
+      slug: currentProductSlug,
+      isActive: true,
+      approvalStatus: 'approved',
+    })
+      .select('name slug description material category department stock sizes colors.name colors.hex colors.isAvailable')
+      .lean();
+  }
+  if (currentProduct) input.currentProduct = publicProductContext(currentProduct);
+
+  res.set({
+    'Content-Type': 'application/x-ndjson',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no',
+  });
+  res.status(200);
+  res.flushHeaders?.();
+
+  let emittedReplyLength = 0;
+  let rawJson = '';
+  try {
+    const { data } = await generateStreamingResponse({
+      input: JSON.stringify(input),
+      systemInstruction: multilingualInstructions,
+      schema: chatSchema,
+      generationConfig: { max_output_tokens: 512, thinking_level: 'low' },
+      onText: (_delta, accumulated) => {
+        rawJson = accumulated;
+        const extracted = extractStreamingReply(rawJson, emittedReplyLength);
+        if (extracted.text) {
+          emittedReplyLength = extracted.cumulative.length;
+          res.write(`${JSON.stringify({ type: 'reply', text: extracted.text })}\n`);
+        }
+      },
+    });
+
+    const products = role === 'customer' && (data.intent === 'product_search' || data.intent === 'add_to_cart')
+      ? await findApprovedProducts(data.searchQuery || message)
+      : [];
+    const action = safeAction(data, products, currentProduct, role, productCategories, pendingRequests);
+    const relatedProducts = currentProduct
+      ? await Product.find({
+        _id: { $ne: currentProduct._id },
+        category: currentProduct.category,
+        isActive: true,
+        approvalStatus: 'approved',
+      })
+        .select('name slug imageUrl price category')
+        .limit(4)
+        .lean()
+      : [];
+
+    res.write(`${JSON.stringify({
+      type: 'done',
+      reply: cleanString(data.reply, 2000),
+      intent: data.intent,
+      action,
+      products,
+      relatedProducts,
+      recommendedSize: cleanString(data.recommendedSize, 32),
+      pendingRequests: role === 'administrator'
+        && ['admin_review_requests', 'admin_approve_product'].includes(data.intent)
+        ? pendingRequests
+        : [],
+    })}\n`);
+    return res.end();
+  } catch (error) {
+    const status = Number(error?.status || error?.statusCode);
+    const messageText = error?.code === 'GEMINI_API_KEY_MISSING'
+      ? 'The AI assistant is not configured yet.'
+      : status === 429 || status === 503
+        ? 'The AI assistant is busy. Please try again shortly.'
+        : 'The AI assistant could not complete this request.';
+    res.write(`${JSON.stringify({ type: 'error', message: messageText })}\n`);
+    return res.end();
   }
 };
 
