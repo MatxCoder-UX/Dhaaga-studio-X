@@ -41,7 +41,7 @@ test('Gemini structured responses use the primary model and do not store interac
     thinking_level: 'low',
   });
   assert.deepEqual(requests[0].request.response_format.schema, schema);
-  assert.equal(requests[0].options.timeout_ms, 12_000);
+  assert.ok(requests[0].options.signal instanceof AbortSignal);
 });
 
 test('Gemini rate limits fall back to the configured low-latency model', async () => {
@@ -71,19 +71,28 @@ test('Gemini timeouts fall back to the configured low-latency model', async () =
   const requestedModels = [];
   const client = {
     interactions: {
-      async create({ model }) {
+      async create({ model }, options) {
         requestedModels.push(model);
         if (model === GEMINI_PRIMARY_MODEL) {
-          const error = new Error('Request timed out');
-          error.name = 'TimeoutError';
-          throw error;
+          return new Promise((_resolve, reject) => {
+            options.signal.addEventListener('abort', () => {
+              const error = new Error('The operation was aborted.');
+              error.name = 'AbortError';
+              reject(error);
+            }, { once: true });
+          });
         }
         return { output_text: '{"reply":"ready"}' };
       },
     },
   };
 
-  const result = await generateStructuredResponse({ input: 'Hello', schema, client });
+  const result = await generateStructuredResponse({
+    input: 'Hello',
+    schema,
+    client,
+    timeoutMs: 10,
+  });
 
   assert.deepEqual(requestedModels, [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL]);
   assert.equal(result.model, GEMINI_FALLBACK_MODEL);

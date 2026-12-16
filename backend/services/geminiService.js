@@ -2,7 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 
 export const GEMINI_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
-const MODEL_TIMEOUT_MS = 12_000;
+const MODEL_TIMEOUT_MS = 8_000;
 
 export class GeminiConfigurationError extends Error {
   constructor() {
@@ -38,11 +38,34 @@ const parseInteractionOutput = (interaction) => {
   }
 };
 
+const createInteractionWithTimeout = async (client, request, timeoutMs) => {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await client.interactions.create(request, { signal: controller.signal });
+  } catch (error) {
+    if (timedOut) {
+      const timeoutError = new Error('Gemini request timed out.');
+      timeoutError.name = 'TimeoutError';
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
 export const generateStructuredResponse = async ({
   input,
   systemInstruction,
   schema,
   generationConfig = { max_output_tokens: 1024, thinking_level: 'low' },
+  timeoutMs = MODEL_TIMEOUT_MS,
   client: injectedClient,
   apiKey = process.env.GEMINI_API_KEY,
 }) => {
@@ -52,7 +75,8 @@ export const generateStructuredResponse = async ({
 
   for (let index = 0; index < models.length; index += 1) {
     try {
-      const interaction = await client.interactions.create(
+      const interaction = await createInteractionWithTimeout(
+        client,
         {
           model: models[index],
           input,
@@ -65,7 +89,7 @@ export const generateStructuredResponse = async ({
           generation_config: generationConfig,
           store: false,
         },
-        { timeout_ms: MODEL_TIMEOUT_MS },
+        timeoutMs,
       );
       return { data: parseInteractionOutput(interaction), model: models[index] };
     } catch (error) {
