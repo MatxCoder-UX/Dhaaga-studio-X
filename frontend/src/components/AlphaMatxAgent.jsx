@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  AudioLines,
   ArrowUpRight,
   Bot,
   Check,
@@ -79,7 +80,11 @@ const getSpeechLocale = (text, selectedLanguage) => {
   if (/[\u0980-\u09FF]/.test(text)) return 'bn-BD'
   if (/[\u4E00-\u9FFF]/.test(text)) return 'zh-CN'
   if (/[\u0600-\u06FF]/.test(text)) {
+    if (/[ٻڄڃڻڙڊڏڳڪ]/.test(text)) return 'sd-PK'
     return /[ٹڈڑںھۂے]/.test(text) ? 'ur-PK' : 'ar-SA'
+  }
+  if (/\b(?:mujhe|chahiye|dikhao|dikhayen|batao|kya|kaise|kyun|hai|hain|hy|acha|yaar|kar(?:na|do|dein)|aur|mein|mera|meri)\b/i.test(text)) {
+    return 'ur-PK'
   }
   return navigator.language || 'en-US'
 }
@@ -102,13 +107,20 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [voiceMessage, setVoiceMessage] = useState('')
   const [listening, setListening] = useState(false)
+  const [liveVoice, setLiveVoice] = useState(false)
   const [pendingSellerDraft, setPendingSellerDraft] = useState(null)
   const [adminUnreadCount, setAdminUnreadCount] = useState(0)
   const listRef = useRef(null)
   const inputRef = useRef(null)
   const speechRecognitionRef = useRef(null)
   const sendMessageRef = useRef(null)
+  const startListeningRef = useRef(null)
   const speakRef = useRef(null)
+  const liveVoiceRef = useRef(false)
+  const conversationBusyRef = useRef(false)
+  const speechActiveRef = useRef(false)
+  const recognitionErrorRef = useRef(false)
+  const openRef = useRef(open)
   const seenAdminRequestIdsRef = useRef(new Set())
   const isAdmin = user?.role === 'admin'
   const isSeller = user?.role === 'user' && user?.accountType === 'seller'
@@ -118,8 +130,22 @@ const AlphaMatxAgentPanel = ({ user }) => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
   }, [messages, busy, open])
 
+  const resumeLiveVoice = () => {
+    if (!liveVoiceRef.current || !openRef.current || conversationBusyRef.current || speechActiveRef.current) return
+    window.setTimeout(() => {
+      if (liveVoiceRef.current && openRef.current && !conversationBusyRef.current && !speechActiveRef.current) {
+        startListeningRef.current?.(true)
+      }
+    }, 180)
+  }
+
   const speak = (text) => {
-    if (!voiceEnabled || !('speechSynthesis' in window)) return
+    if (!voiceEnabled || !('speechSynthesis' in window)) {
+      speechActiveRef.current = false
+      return
+    }
+    speechActiveRef.current = true
+    speechRecognitionRef.current?.stop()
     window.speechSynthesis.cancel()
     const utterance = new SpeechSynthesisUtterance(text)
     const language = getSpeechLocale(text, speechLanguage)
@@ -133,13 +159,24 @@ const AlphaMatxAgentPanel = ({ user }) => {
     const voice = matchingVoices.find((candidate) => /natural|online|google|microsoft/i.test(candidate.name))
       || matchingVoices[0]
     if (voice) utterance.voice = voice
+    utterance.onend = () => {
+      speechActiveRef.current = false
+      resumeLiveVoice()
+    }
+    utterance.onerror = () => {
+      speechActiveRef.current = false
+      resumeLiveVoice()
+    }
     window.speechSynthesis.speak(utterance)
   }
   useEffect(() => {
     speakRef.current = speak
+    openRef.current = open
   })
 
   useEffect(() => () => {
+    liveVoiceRef.current = false
+    speechActiveRef.current = false
     speechRecognitionRef.current?.stop()
     window.speechSynthesis?.cancel()
   }, [])
@@ -326,9 +363,11 @@ const AlphaMatxAgentPanel = ({ user }) => {
     setMessage('')
     setError('')
     setVoiceMessage('')
+    conversationBusyRef.current = true
+    if (liveVoiceRef.current) speechRecognitionRef.current?.stop()
     const history = messages
       .filter((entry) => entry.role === 'user' || entry.role === 'assistant')
-      .slice(-8)
+      .slice(-4)
       .map(({ role, content: entryContent }) => ({ role, content: entryContent }))
     const nextMessages = [...messages, { id: `${Date.now()}-user`, role: 'user', content }]
     setMessages(nextMessages)
@@ -370,8 +409,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
     } catch (requestError) {
       setError(requestError.message)
     } finally {
+      conversationBusyRef.current = false
       setBusy(false)
       inputRef.current?.focus()
+      if (liveVoiceRef.current && !speechActiveRef.current) resumeLiveVoice()
     }
   }
   useEffect(() => {
@@ -395,8 +436,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
     }
   }
 
-  const startListening = () => {
-    if (listening) {
+  const startListening = (forceLive = false) => {
+    if (listening && !forceLive) {
+      liveVoiceRef.current = false
+      setLiveVoice(false)
       speechRecognitionRef.current?.stop()
       setListening(false)
       setVoiceMessage('Voice capture stopped.')
@@ -405,19 +448,36 @@ const AlphaMatxAgentPanel = ({ user }) => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Recognition) {
       setVoiceMessage('Voice recognition is not available in this browser.')
+      liveVoiceRef.current = false
+      setLiveVoice(false)
       return
     }
-    speechRecognitionRef.current?.stop()
+    if (speechRecognitionRef.current) speechRecognitionRef.current.stop()
     const recognition = new Recognition()
     recognition.lang = speechLanguage === 'auto' ? navigator.language || 'en-US' : speechLanguage
-    recognition.interimResults = false
+    recognition.continuous = forceLive || liveVoiceRef.current
+    recognition.interimResults = true
     recognition.maxAlternatives = 1
     recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript.trim()
-      setMessage(transcript)
-      setVoiceMessage('Voice message received. Sending…')
-      sendMessageRef.current?.(null, transcript)
+      const finalParts = []
+      const interimParts = []
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index]
+        const transcript = result[0].transcript.trim()
+        if (result.isFinal) finalParts.push(transcript)
+        else interimParts.push(transcript)
+      }
+      const transcript = finalParts.join(' ').trim()
+      if (transcript) {
+        setMessage(transcript)
+        setVoiceMessage('Heard you. Thinking…')
+        recognition.stop()
+        sendMessageRef.current?.(null, transcript)
+      } else if (interimParts.length) {
+        setVoiceMessage(`Listening: ${interimParts.join(' ').slice(0, 100)}`)
+      }
     }
+    recognitionErrorRef.current = false
     recognition.onerror = (event) => {
       const errorMessages = {
         'not-allowed': 'Allow microphone access for this site in your browser, then try again.',
@@ -427,10 +487,16 @@ const AlphaMatxAgentPanel = ({ user }) => {
         network: 'Voice recognition is temporarily unavailable. Try again or type your message.',
       }
       setVoiceMessage(errorMessages[event.error] || 'Voice input could not be captured. Check microphone permission and try again.')
+      recognitionErrorRef.current = event.error !== 'no-speech'
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        liveVoiceRef.current = false
+        setLiveVoice(false)
+      }
     }
     recognition.onend = () => {
       speechRecognitionRef.current = null
       setListening(false)
+      if (!recognitionErrorRef.current) resumeLiveVoice()
     }
     speechRecognitionRef.current = recognition
     setVoiceMessage('Listening…')
@@ -442,6 +508,49 @@ const AlphaMatxAgentPanel = ({ user }) => {
       setListening(false)
       setVoiceMessage('Voice recognition could not start. Check microphone permission and try again.')
     }
+  }
+
+  useEffect(() => {
+    startListeningRef.current = startListening
+  })
+
+  const toggleLiveVoice = () => {
+    if (liveVoiceRef.current) {
+      liveVoiceRef.current = false
+      setLiveVoice(false)
+      speechRecognitionRef.current?.stop()
+      setVoiceMessage('Live voice paused.')
+      return
+    }
+    liveVoiceRef.current = true
+    setLiveVoice(true)
+    setVoiceMessage('Live voice on. Speak naturally; tap again to pause.')
+    if (!speechRecognitionRef.current) startListeningRef.current?.(true)
+  }
+
+  const closeAssistant = () => {
+    liveVoiceRef.current = false
+    speechActiveRef.current = false
+    setLiveVoice(false)
+    setOpen(false)
+    speechRecognitionRef.current?.stop()
+    window.speechSynthesis?.cancel()
+  }
+
+  const toggleAssistant = () => {
+    if (open) closeAssistant()
+    else setOpen(true)
+  }
+
+  const toggleSpokenReplies = () => {
+    if (voiceEnabled) {
+      setVoiceEnabled(false)
+      speechActiveRef.current = false
+      window.speechSynthesis?.cancel()
+      resumeLiveVoice()
+      return
+    }
+    setVoiceEnabled(true)
   }
 
   const getBriefing = async () => {
@@ -474,11 +583,11 @@ const AlphaMatxAgentPanel = ({ user }) => {
           <header className="alpha-agent-header">
             <span className="alpha-agent-avatar"><Bot size={19} /></span>
             <div><strong>Alpha_MATX Agent</strong><small>{audience} · multilingual AI</small></div>
-            <button type="button" className="alpha-agent-close" onClick={() => setOpen(false)} aria-label="Close assistant"><X size={18} /></button>
+            <button type="button" className="alpha-agent-close" onClick={closeAssistant} aria-label="Close assistant"><X size={18} /></button>
           </header>
           <div className="alpha-agent-toolbar">
             <label><span>Language</span><select value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)}>{speechLanguages.map(({ value, label }) => <option value={value} key={value}>{label}</option>)}</select></label>
-            <button type="button" className={`alpha-voice-toggle${voiceEnabled ? ' selected' : ''}`} onClick={() => setVoiceEnabled((enabled) => !enabled)} aria-pressed={voiceEnabled}><Volume2 size={14} /> Voice {voiceEnabled ? 'on' : 'off'}</button>
+            <button type="button" className={`alpha-voice-toggle${voiceEnabled ? ' selected' : ''}`} onClick={toggleSpokenReplies} aria-pressed={voiceEnabled}><Volume2 size={14} /> Voice {voiceEnabled ? 'on' : 'off'}</button>
             {isAdmin && <button type="button" className="alpha-briefing-button" disabled={busy} onClick={getBriefing}><Sunrise size={14} /> Briefing</button>}
           </div>
           <div className="alpha-agent-messages" ref={listRef} aria-live="polite">
@@ -576,12 +685,15 @@ const AlphaMatxAgentPanel = ({ user }) => {
             <button type="button" className={`alpha-agent-mic${listening ? ' is-listening' : ''}`} onClick={startListening} disabled={busy} aria-label={listening ? 'Stop voice input' : 'Speak to Alpha_MATX Agent'} title={listening ? 'Stop listening' : 'Speak to Alpha_MATX Agent'}>
               <Mic size={17} />
             </button>
+            <button type="button" className={`alpha-agent-live${liveVoice ? ' is-live' : ''}`} onClick={toggleLiveVoice} disabled={busy && !liveVoice} aria-pressed={liveVoice} aria-label={liveVoice ? 'Pause live voice conversation' : 'Start live voice conversation'} title={liveVoice ? 'Pause live voice' : 'Start live voice'}>
+              <AudioLines size={17} />
+            </button>
             <button type="submit" disabled={!message.trim() || busy} aria-label="Send message"><Send size={17} /></button>
           </form>
           <small className="alpha-agent-disclaimer">{isSeller ? 'Review listing details before submitting for approval.' : 'AI can make mistakes. Check important information.'}</small>
         </section>
       )}
-      <button type="button" className="alpha-agent-launcher" onClick={() => { setOpen((current) => !current); setAdminUnreadCount(0) }} aria-expanded={open} aria-label={open ? 'Close Alpha_MATX Agent' : 'Open Alpha_MATX Agent'}>
+      <button type="button" className="alpha-agent-launcher" onClick={() => { toggleAssistant(); setAdminUnreadCount(0) }} aria-expanded={open} aria-label={open ? 'Close Alpha_MATX Agent' : 'Open Alpha_MATX Agent'}>
         {open ? <ChevronDown size={22} /> : <Sparkles size={23} />}
         {adminUnreadCount > 0 && <span className="alpha-agent-launcher-badge">{adminUnreadCount > 9 ? '9+' : adminUnreadCount}</span>}
       </button>
