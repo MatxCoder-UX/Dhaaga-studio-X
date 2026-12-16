@@ -36,6 +36,10 @@ test('Gemini structured responses use the primary model and do not store interac
   assert.equal(requests.length, 1);
   assert.equal(requests[0].model, GEMINI_PRIMARY_MODEL);
   assert.equal(requests[0].store, false);
+  assert.deepEqual(requests[0].generation_config, {
+    max_output_tokens: 1024,
+    thinking_level: 'low',
+  });
   assert.deepEqual(requests[0].response_format.schema, schema);
 });
 

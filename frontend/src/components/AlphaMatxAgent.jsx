@@ -218,7 +218,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     }
     speechRecognitionRef.current?.stop()
     const recognition = new Recognition()
-    if (speechLanguage !== 'auto') recognition.lang = speechLanguage
+    recognition.lang = speechLanguage === 'auto' ? navigator.language || 'en-US' : speechLanguage
     recognition.interimResults = false
     recognition.maxAlternatives = 1
     recognition.onresult = (event) => {
@@ -226,11 +226,25 @@ const AlphaMatxAgentPanel = ({ user }) => {
       setVoiceMessage('Transcript ready. Review it, then send.')
       inputRef.current?.focus()
     }
-    recognition.onerror = () => setVoiceMessage('Voice input could not be captured. Try typing your message.')
+    recognition.onerror = (event) => {
+      const errorMessages = {
+        'not-allowed': 'Allow microphone access for this site in your browser, then try again.',
+        'service-not-allowed': 'Voice recognition is blocked by the browser. Check site permissions and try again.',
+        'audio-capture': 'No microphone was found. Connect a microphone and try again.',
+        'no-speech': 'No speech was detected. Try speaking again.',
+        network: 'Voice recognition is temporarily unavailable. Try again or type your message.',
+      }
+      setVoiceMessage(errorMessages[event.error] || 'Voice input could not be captured. Check microphone permission and try again.')
+    }
     recognition.onend = () => { speechRecognitionRef.current = null }
     speechRecognitionRef.current = recognition
     setVoiceMessage('Listening…')
-    recognition.start()
+    try {
+      recognition.start()
+    } catch {
+      speechRecognitionRef.current = null
+      setVoiceMessage('Voice recognition could not start. Check microphone permission and try again.')
+    }
   }
 
   const getBriefing = async () => {

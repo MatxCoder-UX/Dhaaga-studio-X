@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 
-export const GEMINI_PRIMARY_MODEL = 'gemini-4-neon';
+export const GEMINI_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
 export class GeminiConfigurationError extends Error {
@@ -41,6 +41,7 @@ export const generateStructuredResponse = async ({
   input,
   systemInstruction,
   schema,
+  generationConfig = { max_output_tokens: 1024, thinking_level: 'low' },
   client: injectedClient,
   apiKey = process.env.GEMINI_API_KEY,
 }) => {
@@ -59,6 +60,7 @@ export const generateStructuredResponse = async ({
           mime_type: 'application/json',
           schema,
         },
+        generation_config: generationConfig,
         store: false,
       });
       return { data: parseInteractionOutput(interaction), model: models[index] };
