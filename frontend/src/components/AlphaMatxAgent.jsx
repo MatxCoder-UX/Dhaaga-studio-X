@@ -310,6 +310,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const [adminBriefingSummary, setAdminBriefingSummary] = useState(null)
   const listRef = useRef(null)
   const inputRef = useRef(null)
+  const panelRef = useRef(null)
+  const launcherRef = useRef(null)
   const speechRecognitionRef = useRef(null)
   const speechSilenceTimerRef = useRef(null)
   const speechTranscriptRef = useRef('')
@@ -337,6 +339,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const rateLimitedUntilRef = useRef(0)
   const chatLongPressTimerRef = useRef(null)
   const suppressHistoryClickRef = useRef(false)
+  const closeAssistantRef = useRef(null)
   const openRef = useRef(open)
   const seenAdminRequestIdsRef = useRef(new Set())
   const seenAdminOrderIdsRef = useRef(new Set())
@@ -1299,6 +1302,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
   }
 
   const closeAssistant = () => {
+    openRef.current = false
     liveVoiceRef.current = false
     speechActiveRef.current = false
     setIsSpeaking(false)
@@ -1320,10 +1324,44 @@ const AlphaMatxAgentPanel = ({ user }) => {
     window.speechSynthesis?.cancel()
   }
 
-  const toggleAssistant = () => {
-    if (open) closeAssistant()
-    else setOpen(true)
+  const toggleAssistant = (event) => {
+    if (openRef.current) {
+      closeAssistant()
+      return
+    }
+    openRef.current = true
+    if (event) setAdminUnreadCount(0)
+    setOpen(true)
   }
+
+  useEffect(() => {
+    closeAssistantRef.current = closeAssistant
+  })
+
+  useEffect(() => {
+    if (!open) return undefined
+
+    const handleDocumentClick = (event) => {
+      const target = event.target
+      if (
+        panelRef.current?.contains(target)
+        || launcherRef.current?.contains(target)
+      ) return
+      closeAssistantRef.current?.()
+    }
+    const handleDocumentKeyDown = (event) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      closeAssistantRef.current?.()
+    }
+
+    document.addEventListener('click', handleDocumentClick)
+    document.addEventListener('keydown', handleDocumentKeyDown)
+    return () => {
+      document.removeEventListener('click', handleDocumentClick)
+      document.removeEventListener('keydown', handleDocumentKeyDown)
+    }
+  }, [open])
 
   const startNewChat = () => {
     if (busy) return
@@ -1475,7 +1513,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
       }}
     >
       {open && (
-        <section className="alpha-agent-panel" aria-label="Alpha_MATX assistant">
+        <section className="alpha-agent-panel" ref={panelRef} aria-label="Alpha_MATX assistant">
           <header className="alpha-agent-header">
             <span className="alpha-agent-avatar"><Bot size={19} /></span>
             <div><strong>Alpha_MATX</strong><small>{audience}</small></div>
@@ -1786,7 +1824,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
           <small className="alpha-agent-disclaimer">{isSeller ? 'Review listing details before submitting for approval.' : 'AI can make mistakes. Check important information.'}</small>
         </section>
       )}
-      <button type="button" className="alpha-agent-launcher" onClick={() => { toggleAssistant(); setAdminUnreadCount(0) }} aria-expanded={open} aria-label={open ? 'Close Alpha_MATX Agent' : 'Open Alpha_MATX Agent'}>
+      <button type="button" ref={launcherRef} className="alpha-agent-launcher" onClick={toggleAssistant} aria-expanded={open} aria-label={open ? 'Close Alpha_MATX Agent' : 'Open Alpha_MATX Agent'}>
         {open ? <ChevronDown size={22} /> : <Sparkles size={23} />}
         {adminUnreadCount > 0 && <span className="alpha-agent-launcher-badge">{adminUnreadCount > 9 ? '9+' : adminUnreadCount}</span>}
       </button>

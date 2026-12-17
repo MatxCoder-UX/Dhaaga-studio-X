@@ -1,6 +1,6 @@
 .alpha-agent {
   position: fixed;
-  z-index: 120;
+  z-index: 1100;
   right: max(20px, env(safe-area-inset-right));
   bottom: max(20px, env(safe-area-inset-bottom));
   font-family: inherit;
@@ -12,7 +12,7 @@
   right: 0;
   bottom: auto;
   left: 0;
-  z-index: 121;
+  z-index: 1101;
   width: 100%;
   height: var(--alpha-agent-viewport-height, 100dvh);
   overflow: hidden;
@@ -52,12 +52,10 @@
   color: #fff;
   cursor: pointer;
   font: inherit;
-  animation: alpha-agent-float 3s ease-in-out infinite;
-  transition: transform 180ms ease, box-shadow 180ms ease;
+  transition: box-shadow 180ms ease;
 }
 
 .alpha-agent-launcher:hover {
-  transform: translateY(-3px) scale(1.04);
   box-shadow: 0 16px 38px rgb(22 46 37 / 35%);
 }
 
@@ -1168,11 +1166,6 @@
 @keyframes alpha-agent-enter {
   from { opacity: 0; transform: translateY(10px) scale(.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes alpha-agent-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
 }
 
 @keyframes alpha-agent-ring {
