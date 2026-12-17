@@ -6,6 +6,7 @@ import {
   getAdminCopilotContext,
   getAdminPendingSellerProducts,
   generateAdminSpeech,
+  generateAgentSpeech,
   getAiRuntimeStatus,
   getAdminSellerAccounts,
   updateAdminSellerApproval,
@@ -50,9 +51,15 @@ const adminSpeechLimit = createRequestRateLimit({
   limit: 50,
   windowMs: 10 * 60 * 1000,
 });
+const agentSpeechLimit = createRequestRateLimit({
+  keyScope: 'alpha-matx-speech',
+  limit: 20,
+  windowMs: 10 * 60 * 1000,
+});
 
 router.post('/chat', optionalAuth, customerAgentLimit, chatWithAgent);
 router.post('/chat/stream', optionalAuth, customerAgentLimit, chatWithAgentStream);
+router.post('/speech', optionalAuth, agentSpeechLimit, generateAgentSpeech);
 router.get('/status', getAiRuntimeStatus);
 router.post('/seller/product-copy', requireAuth, requireSeller, sellerAgentLimit, generateSellerProductCopy);
 router.post('/seller/product-check', requireAuth, requireSeller, sellerAgentLimit, checkSellerProduct);

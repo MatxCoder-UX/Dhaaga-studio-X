@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { safeAction } from '../controllers/aiController.js';
+import { generateAgentSpeech, safeAction } from '../controllers/aiController.js';
 import Order from '../models/Order.js';
 
 const departments = [{
@@ -8,6 +8,28 @@ const departments = [{
   name: 'Menswear',
   subcategories: [{ slug: 'shirts', name: 'Shirts' }],
 }];
+
+test('agent speech endpoint rejects unsupported Gemini voices before generation', async () => {
+  const res = {
+    statusCode: 0,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+
+  await generateAgentSpeech({
+    body: { text: 'Hello there.', voice: 'Browser Voice', language: 'en-US' },
+  }, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.message, 'Choose a supported Gemini voice.');
+});
 
 test('seller product drafts only accept known categories and valid numeric facts', () => {
   const action = safeAction({

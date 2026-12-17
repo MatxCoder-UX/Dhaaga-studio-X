@@ -31,6 +31,13 @@ const speechLanguages = [
   { value: 'hi-IN', label: 'Hindi' },
   { value: 'en-US', label: 'English' },
 ]
+const geminiSpeechVoices = [
+  { value: 'Aoede', label: 'Aoede · Warm' },
+  { value: 'Charon', label: 'Charon · Deep' },
+  { value: 'Fenrir', label: 'Fenrir · Expressive' },
+  { value: 'Kore', label: 'Kore · Clear' },
+  { value: 'Puck', label: 'Puck · Upbeat' },
+]
 const adminSections = {
   overview: 'overview',
   products: 'products',
@@ -197,27 +204,6 @@ const getChatTitle = (messages) => {
   return firstUserMessage.length > 42 ? `${firstUserMessage.slice(0, 39)}…` : firstUserMessage
 }
 
-const selectSpeechVoice = (voices, language, preferredName) => {
-  const prefix = language.split('-')[0].toLowerCase()
-  const compatibleVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith(prefix))
-  const preferred = compatibleVoices.find((voice) => voice.name === preferredName)
-  if (preferred) return preferred
-
-  const naturalVoiceNames = /\b(?:natural|neural|premium|enhanced|online|samantha|aria|jenny|ava|alloy|serena)\b/i
-  const lowQualityVoiceNames = /\b(?:compact|robotic|espeak|festival)\b/i
-  return compatibleVoices
-    .slice()
-    .sort((first, second) => {
-      const score = (voice) => (
-        (voice.lang.toLowerCase() === language.toLowerCase() ? 100 : 0)
-        + (naturalVoiceNames.test(voice.name) ? 35 : 0)
-        + (voice.localService === false ? 10 : 0)
-        - (lowQualityVoiceNames.test(voice.name) ? 50 : 0)
-      )
-      return score(second) - score(first)
-    })[0]
-}
-
 const isAssistantSpeechEcho = (transcript, assistantSpeech) => {
   const heard = normalizeSpeechForComparison(transcript)
   const spoken = normalizeSpeechForComparison(assistantSpeech)
@@ -294,12 +280,14 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const [error, setError] = useState('')
   const [speechLanguage, setSpeechLanguage] = useState('auto')
   const [voiceEnabled, setVoiceEnabled] = useState(true)
-  const [adminVoice, setAdminVoice] = useState(() => localStorage.getItem('alpha-matx-admin-voice') || '')
+  const [geminiVoice, setGeminiVoice] = useState(() => {
+    const savedVoice = localStorage.getItem('alpha-matx-gemini-voice')
+    return geminiSpeechVoices.some(({ value }) => value === savedVoice) ? savedVoice : 'Aoede'
+  })
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeChatActionId, setActiveChatActionId] = useState('')
   const [renamingChatId, setRenamingChatId] = useState('')
   const [renameChatTitle, setRenameChatTitle] = useState('')
-  const [availableVoices, setAvailableVoices] = useState([])
   const [voiceMessage, setVoiceMessage] = useState('')
   const [listening, setListening] = useState(false)
   const [liveVoice, setLiveVoice] = useState(false)
@@ -329,6 +317,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const lastSentTranscriptRef = useRef({ text: '', time: 0 })
   const nativeAudioRef = useRef(null)
   const nativeAudioUrlRef = useRef('')
+  const speechFetchControllerRef = useRef(null)
   const speechRequestIdRef = useRef(0)
   const sendMessageRef = useRef(null)
   const startListeningRef = useRef(null)
@@ -384,8 +373,14 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
 
   const stopNativeSpeech = () => {
     speechRequestIdRef.current += 1
+    speechFetchControllerRef.current?.abort()
+    speechFetchControllerRef.current = null
     nativeAudioRef.current?.pause()
     if (nativeAudioRef.current) nativeAudioRef.current.currentTime = 0
+    if (nativeAudioRef.current) {
+      nativeAudioRef.current.removeAttribute('src')
+      nativeAudioRef.current.load()
+    }
     nativeAudioRef.current = null
     if (nativeAudioUrlRef.current) URL.revokeObjectURL(nativeAudioUrlRef.current)
     nativeAudioUrlRef.current = ''
@@ -395,7 +390,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     const wasActive = speechActiveRef.current
     if (!wasActive) return
     stopNativeSpeech()
-    window.speechSynthesis?.cancel()
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
     conversationBusyRef.current = false
@@ -454,14 +448,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   }
 
   useEffect(() => {
-    if (!('speechSynthesis' in window)) return undefined
-    const updateVoices = () => setAvailableVoices(window.speechSynthesis.getVoices())
-    updateVoices()
-    window.speechSynthesis.addEventListener?.('voiceschanged', updateVoices)
-    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', updateVoices)
-  }, [])
-
-  useEffect(() => {
     if (!open || !isAdmin) return undefined
     let active = true
     apiRequest('/ai/admin/briefing-summary', { auth: true })
@@ -507,41 +493,76 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   }
 
   const speak = (text) => {
-    if (!voiceEnabled || !text?.trim() || !('speechSynthesis' in window)) return
+    if (!voiceEnabled || !text?.trim()) return
     const replyText = enforceRomanUrduScript(text, speechLanguage).trim()
     if (!replyText) return
+    stopNativeSpeech()
     speechStartPendingRef.current = false
     assistantSpeechTextRef.current = replyText
     speechActiveRef.current = true
+    setIsSpeaking(true)
     setLiveAgentStatus('speaking')
     const language = getSpeechLocale(replyText, speechLanguage)
     const requestId = speechRequestIdRef.current
-    const utterance = new SpeechSynthesisUtterance(replyText)
-    utterance.lang = language
-    utterance.rate = 0.96
-    utterance.pitch = 1.02
-    utterance.volume = 0.96
-    const voice = selectSpeechVoice(availableVoices, language, adminVoice)
-    if (voice) utterance.voice = voice
-    const finishUtterance = () => {
-      if (requestId !== speechRequestIdRef.current) return
-      window.setTimeout(() => {
-        if (requestId !== speechRequestIdRef.current) return
-        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return
-        speechActiveRef.current = false
-        speechStartPendingRef.current = false
-        setIsSpeaking(false)
-        if (!conversationBusyRef.current) turnLockRef.current = false
-        setLiveAgentStatus(conversationBusyRef.current
-          ? 'thinking'
-          : liveVoiceRef.current ? 'listening' : 'idle')
-        resumeLiveVoice()
-      }, 0)
+    const requestController = new AbortController()
+    speechFetchControllerRef.current = requestController
+    setVoiceMessage(liveVoiceRef.current ? 'Gemini voice is preparing…' : '')
+
+    const finishSpeech = (playbackError = '') => {
+      if (requestId !== speechRequestIdRef.current || !speechActiveRef.current) return
+      speechFetchControllerRef.current = null
+      nativeAudioRef.current = null
+      if (nativeAudioUrlRef.current) URL.revokeObjectURL(nativeAudioUrlRef.current)
+      nativeAudioUrlRef.current = ''
+      speechActiveRef.current = false
+      speechStartPendingRef.current = false
+      setIsSpeaking(false)
+      if (playbackError) {
+        setError(playbackError)
+        setVoiceMessage('Gemini voice playback failed.')
+      } else if (liveVoiceRef.current) {
+        setVoiceMessage('')
+      }
+      if (!conversationBusyRef.current) turnLockRef.current = false
+      setLiveAgentStatus(conversationBusyRef.current
+        ? 'thinking'
+        : liveVoiceRef.current ? 'listening' : 'idle')
+      resumeLiveVoice()
     }
-    utterance.onend = finishUtterance
-    utterance.onerror = finishUtterance
-    setIsSpeaking(true)
-    window.speechSynthesis.speak(utterance)
+
+    const playGeminiAudio = async () => {
+      try {
+        const response = await fetch(`${API_URL}/ai/speech`, {
+          method: 'POST',
+          signal: requestController.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: replyText, voice: geminiVoice, language }),
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) {
+          throw new Error(data.message || 'Gemini voice could not be generated.')
+        }
+        if (!data.audio || typeof data.audio !== 'string') {
+          throw new Error('Gemini returned no speech audio.')
+        }
+        if (requestController.signal.aborted || requestId !== speechRequestIdRef.current) return
+
+        const audioBytes = Uint8Array.from(atob(data.audio), (character) => character.charCodeAt(0))
+        const audioUrl = URL.createObjectURL(new Blob([audioBytes], { type: data.mimeType || 'audio/wav' }))
+        nativeAudioUrlRef.current = audioUrl
+        const audio = new Audio(audioUrl)
+        audio.preload = 'auto'
+        nativeAudioRef.current = audio
+        audio.onended = () => finishSpeech()
+        audio.onerror = () => finishSpeech('Gemini voice playback failed. Please try again.')
+        setVoiceMessage(liveVoiceRef.current ? 'Speaking with Gemini voice…' : '')
+        await audio.play()
+      } catch (speechError) {
+        if (requestController.signal.aborted || requestId !== speechRequestIdRef.current) return
+        finishSpeech(speechError.message || 'Gemini voice could not be played. Please try again.')
+      }
+    }
+    playGeminiAudio()
   }
   useEffect(() => {
     speakRef.current = speak
@@ -558,7 +579,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     abortControllerRef.current?.abort()
     stopNativeSpeech()
     speechRecognitionRef.current?.stop()
-    window.speechSynthesis?.cancel()
   }, [liveVoiceRef])
 
   useEffect(() => {
@@ -1285,7 +1305,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       speechActiveRef.current = false
       setIsSpeaking(false)
       markUserSpeechActivity(false)
-      window.speechSynthesis?.cancel()
+      stopNativeSpeech()
       setLiveAgentStatus('idle')
       window.clearTimeout(speechSilenceTimerRef.current)
       speechSilenceTimerRef.current = null
@@ -1327,7 +1347,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     abortControllerRef.current?.abort()
     stopNativeSpeech()
     speechRecognitionRef.current?.stop()
-    window.speechSynthesis?.cancel()
   }
 
   const toggleAssistant = (event) => {
@@ -1507,7 +1526,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const toggleSpokenReplies = () => {
     setVoiceEnabled((enabled) => {
       if (enabled) {
-        window.speechSynthesis?.cancel()
+        stopNativeSpeech()
         speechActiveRef.current = false
         setIsSpeaking(false)
         setLiveAgentStatus(liveVoiceRef.current ? 'listening' : 'idle')
@@ -1639,14 +1658,14 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
                     </select>
                   </label>
                   <label>
-                    <span>Voice</span>
-                    <select value={adminVoice} onChange={(event) => {
-                      setAdminVoice(event.target.value)
-                      localStorage.setItem('alpha-matx-admin-voice', event.target.value)
+                    <span>Gemini voice</span>
+                    <select value={geminiVoice} onChange={(event) => {
+                      setGeminiVoice(event.target.value)
+                      localStorage.setItem('alpha-matx-gemini-voice', event.target.value)
                     }}>
-                      <option value="">Natural voice (auto)</option>
-                      {adminVoice && !availableVoices.some(({ name }) => name === adminVoice) && <option value={adminVoice}>{adminVoice}</option>}
-                      {availableVoices.map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voice.name} · {voice.lang}</option>)}
+                      {geminiSpeechVoices.map(({ value, label }) => (
+                        <option value={value} key={value}>{label}</option>
+                      ))}
                     </select>
                   </label>
                   <button type="button" role="menuitem" onClick={toggleSpokenReplies}>

@@ -1098,7 +1098,7 @@ const normalizeSpeechAudio = ({ data, mimeType }) => {
   return { audio: wav.toString('base64'), mimeType: 'audio/wav' };
 };
 
-export const generateAdminSpeech = async (req, res) => {
+const generateSpeech = async (req, res) => {
   const text = cleanString(req.body?.text, 1000);
   const voice = cleanString(req.body?.voice, 20);
   const language = cleanString(req.body?.language, 20);
@@ -1113,6 +1113,9 @@ export const generateAdminSpeech = async (req, res) => {
     return responseError(res, error);
   }
 };
+
+export const generateAdminSpeech = generateSpeech;
+export const generateAgentSpeech = generateSpeech;
 
 export const chatWithAgent = async (req, res) => {
   const message = cleanString(req.body?.message, 1200);
