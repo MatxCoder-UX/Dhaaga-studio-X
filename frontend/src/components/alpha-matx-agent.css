@@ -183,7 +183,9 @@
   right: 0;
   display: grid;
   width: min(260px, calc(100vw - 32px));
+  max-height: min(72vh, 520px);
   gap: 5px;
+  overflow-y: auto;
   border: 1px solid #e8e7df;
   border-radius: 18px;
   background: #fffefa;
@@ -237,6 +239,88 @@
 .alpha-agent-menu > button:disabled {
   cursor: wait;
   opacity: .5;
+}
+
+.alpha-agent-history-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 8px 3px;
+  color: #718075;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.alpha-agent-chat-history {
+  display: grid;
+  max-height: 180px;
+  gap: 3px;
+  overflow-y: auto;
+}
+
+.alpha-agent-history-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 3px;
+  border-radius: 10px;
+}
+
+.alpha-agent-history-item.is-selected {
+  background: #f2f5ef;
+}
+
+.alpha-agent-history-select,
+.alpha-agent-history-delete {
+  display: grid;
+  min-width: 0;
+  min-height: 36px;
+  align-content: center;
+  border: 0;
+  background: transparent;
+  color: #34443a;
+  cursor: pointer;
+  font: inherit;
+}
+
+.alpha-agent-history-select {
+  gap: 3px;
+  padding: 5px 8px;
+  text-align: left;
+}
+
+.alpha-agent-history-select span {
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alpha-agent-history-select small {
+  color: #839087;
+  font-size: 9px;
+}
+
+.alpha-agent-history-select:disabled,
+.alpha-agent-history-delete:disabled {
+  cursor: wait;
+  opacity: .5;
+}
+
+.alpha-agent-history-delete {
+  place-items: center;
+  border-radius: 8px;
+  color: #8d5b50;
+}
+
+.alpha-agent-history-delete:hover {
+  background: #f8eae6;
+}
+
+.alpha-agent-history-empty {
+  padding: 7px 8px 9px;
+  color: #839087;
+  font-size: 10px;
 }
 
 .alpha-agent-messages {
@@ -561,56 +645,83 @@
 
 .alpha-agent-gemini-orb {
   position: relative;
+  display: grid;
   width: 88px;
   height: 88px;
+  place-items: center;
+  isolation: isolate;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 34% 28%, rgb(255 255 255 / 88%) 0 8%, transparent 9%),
-    conic-gradient(from 210deg, #79a58e, #c7b978, #6e8daf, #9a87bd, #79a58e);
+    radial-gradient(circle at 34% 26%, rgb(255 255 255 / 96%) 0 3%, rgb(255 255 255 / 46%) 4% 12%, transparent 27%),
+    radial-gradient(circle at 65% 72%, rgb(111 141 175 / 78%), transparent 52%),
+    radial-gradient(circle at 40% 62%, #d7ddc0 0, #9ab7a3 42%, #728fa1 78%);
   box-shadow:
-    0 0 26px rgb(111 151 129 / 42%),
-    0 0 70px rgb(119 140 174 / 24%);
-  animation: alpha-agent-orb-breathe 2.2s ease-in-out infinite;
+    inset -8px -10px 18px rgb(35 56 65 / 30%),
+    inset 5px 6px 18px rgb(255 255 255 / 75%),
+    0 8px 26px rgb(70 106 88 / 22%);
+  transition: transform 180ms ease-out, box-shadow 180ms ease-out;
 }
 
 .alpha-agent-gemini-orb::before,
 .alpha-agent-gemini-orb::after {
   position: absolute;
-  inset: 14px;
-  border: 1px solid rgb(255 255 255 / 58%);
-  border-radius: 44% 56% 50% 50%;
+  z-index: -1;
+  inset: -7px;
+  border: 1px solid rgb(112 149 131 / 30%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(134 175 151 / 15%), transparent 67%);
   content: '';
-  animation: alpha-agent-orb-spin 5s linear infinite;
+  opacity: .6;
+  transform: scale(.96);
 }
 
 .alpha-agent-gemini-orb::after {
-  inset: 24px;
-  border-color: rgb(255 255 255 / 38%);
-  animation-direction: reverse;
-  animation-duration: 3.4s;
+  z-index: 1;
+  inset: 10px;
+  border: 1px solid rgb(255 255 255 / 56%);
+  border-radius: 47% 53% 52% 48%;
+  background: linear-gradient(140deg, rgb(255 255 255 / 35%), transparent 54%);
+  opacity: .8;
 }
 
 .alpha-agent-gemini-core {
   position: absolute;
-  inset: 31px;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 82%);
-  box-shadow: 0 0 18px rgb(255 255 255 / 86%);
+  inset: 30px;
+  border-radius: 42% 58% 55% 45%;
+  background: radial-gradient(circle at 35% 30%, #fff, rgb(255 255 255 / 74%) 43%, rgb(223 237 227 / 72%));
+  box-shadow: 0 0 18px rgb(255 255 255 / 72%);
+  transition: transform 180ms ease-out;
 }
 
-.alpha-agent-gemini-orb.is-listening {
-  box-shadow: 0 0 34px rgb(95 168 116 / 58%), 0 0 82px rgb(119 140 174 / 28%);
-  animation-duration: 1.25s;
+.alpha-agent-gemini-orb.is-user-speaking {
+  transform: scale(1.08);
+  box-shadow:
+    inset -8px -10px 18px rgb(35 56 65 / 28%),
+    inset 5px 6px 18px rgb(255 255 255 / 75%),
+    0 0 28px rgb(95 168 116 / 44%),
+    0 10px 38px rgb(72 125 96 / 25%);
 }
 
-.alpha-agent-gemini-orb.is-thinking {
-  filter: saturate(.7) hue-rotate(20deg);
-  animation-duration: .9s;
+.alpha-agent-gemini-orb.is-user-speaking::before {
+  animation: alpha-agent-orb-wave 900ms ease-out infinite;
 }
 
 .alpha-agent-gemini-orb.is-speaking {
-  box-shadow: 0 0 38px rgb(193 166 89 / 62%), 0 0 86px rgb(119 140 174 / 30%);
-  animation-duration: .72s;
+  transform: scale(1.08);
+  box-shadow:
+    inset -8px -10px 18px rgb(35 56 65 / 28%),
+    inset 5px 6px 18px rgb(255 255 255 / 75%),
+    0 0 32px rgb(193 166 89 / 50%),
+    0 10px 42px rgb(119 140 174 / 28%);
+}
+
+.alpha-agent-gemini-orb.is-speaking::before {
+  border-color: rgb(193 166 89 / 42%);
+  animation: alpha-agent-orb-wave 1.15s ease-out infinite;
+}
+
+.alpha-agent-gemini-orb.is-speaking::after {
+  animation: alpha-agent-core-glow 900ms ease-in-out infinite alternate;
 }
 
 .alpha-agent-pending-list {
@@ -846,13 +957,14 @@
   padding-bottom: 28px;
 }
 
-@keyframes alpha-agent-orb-breathe {
-  0%, 100% { transform: scale(.96); }
-  50% { transform: scale(1.06); }
+@keyframes alpha-agent-orb-wave {
+  0% { opacity: .55; transform: scale(.96); }
+  100% { opacity: 0; transform: scale(1.48); }
 }
 
-@keyframes alpha-agent-orb-spin {
-  to { transform: rotate(360deg); }
+@keyframes alpha-agent-core-glow {
+  from { opacity: .55; transform: scale(.96); }
+  to { opacity: .95; transform: scale(1.04); }
 }
 
 @media (max-width: 540px) {
@@ -916,7 +1028,10 @@
   .alpha-agent-launcher::before,
   .alpha-agent-panel,
   .alpha-agent-compose .alpha-agent-live.is-live,
-  .alpha-agent-thinking span {
+  .alpha-agent-thinking span,
+  .alpha-agent-gemini-orb.is-user-speaking::before,
+  .alpha-agent-gemini-orb.is-speaking::before,
+  .alpha-agent-gemini-orb.is-speaking::after {
     animation: none;
     transition: none;
   }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AudioLines,
   ArrowUpRight,
@@ -6,12 +6,15 @@ import {
   Check,
   ChevronDown,
   Ellipsis,
+  History,
   LoaderCircle,
+  MessageSquarePlus,
   PackageCheck,
   Send,
   ShoppingBag,
   Sparkles,
   Sunrise,
+  Trash2,
   Volume2,
   X,
 } from 'lucide-react'
@@ -149,6 +152,48 @@ const normalizeSpeechForComparison = (text) => normalizeTranscript(
   text.toLowerCase().replace(/[.,!?;:'"(){}]/g, ' '),
 )
 
+const createChatSession = (messages = []) => ({
+  id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  title: 'New chat',
+  updatedAt: Date.now(),
+  messages,
+})
+
+const readChatSessions = (storageKey) => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey) || '[]')
+    if (!Array.isArray(stored)) return []
+    return stored
+      .filter((chat) => chat && typeof chat.id === 'string' && Array.isArray(chat.messages))
+      .slice(0, 40)
+      .map((chat) => ({
+        id: chat.id,
+        title: typeof chat.title === 'string' ? chat.title : 'New chat',
+        updatedAt: Number(chat.updatedAt) || 0,
+        messages: chat.messages
+          .filter((entry) => (
+            entry
+            && ['user', 'assistant'].includes(entry.role)
+            && typeof entry.content === 'string'
+          ))
+          .slice(-100)
+          .map(({ id, role, content }) => ({
+            id: typeof id === 'string' ? id : `restored-${Math.random().toString(36).slice(2, 10)}`,
+            role,
+            content,
+          })),
+      }))
+  } catch {
+    return []
+  }
+}
+
+const getChatTitle = (messages) => {
+  const firstUserMessage = messages.find((entry) => entry.role === 'user')?.content?.trim()
+  if (!firstUserMessage) return 'New chat'
+  return firstUserMessage.length > 42 ? `${firstUserMessage.slice(0, 39)}…` : firstUserMessage
+}
+
 const isAssistantSpeechEcho = (transcript, assistantSpeech) => {
   const heard = normalizeSpeechForComparison(transcript)
   const spoken = normalizeSpeechForComparison(assistantSpeech)
@@ -203,9 +248,19 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const { addToCart } = useCart()
   const navigate = useNavigate()
   const location = useLocation()
+  const chatStorageKey = `alpha-matx-chat-history:${user?._id || 'guest'}:${user?.role || 'customer'}:${user?.accountType || 'standard'}`
+  const [chatSessions, setChatSessions] = useState(() => {
+    const storedSessions = readChatSessions(chatStorageKey)
+    return storedSessions.length ? storedSessions : [createChatSession()]
+  })
+  const [selectedChatId, setSelectedChatId] = useState(() => (
+    chatSessions.slice().sort((first, second) => second.updatedAt - first.updatedAt)[0]?.id
+  ))
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
-  const [messages, setMessages] = useState([])
+  const [messages, setMessages] = useState(() => (
+    chatSessions.find((chat) => chat.id === selectedChatId)?.messages || []
+  ))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [speechLanguage, setSpeechLanguage] = useState('auto')
@@ -217,6 +272,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const [listening, setListening] = useState(false)
   const [liveVoice, setLiveVoice] = useState(false)
   const [liveAgentStatus, setLiveAgentStatus] = useState('idle')
+  const [isUserSpeaking, setIsUserSpeaking] = useState(false)
+  const [isSpeaking, setIsSpeaking] = useState(false)
   const [pendingSellerDraft, setPendingSellerDraft] = useState(null)
   const [adminUnreadCount, setAdminUnreadCount] = useState(0)
   const [adminBriefingSummary, setAdminBriefingSummary] = useState(null)
@@ -228,6 +285,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const interimTranscriptRef = useRef('')
   const finalizedSpeechResultIndexesRef = useRef(new Set())
   const speechRestartTimerRef = useRef(null)
+  const userSpeechSilenceTimerRef = useRef(null)
   const abortControllerRef = useRef(null)
   const lastFinalTranscriptRef = useRef({ text: '', time: 0 })
   const lastSentTranscriptRef = useRef({ text: '', time: 0 })
@@ -245,6 +303,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const speechStartPendingRef = useRef(false)
   const assistantSpeechTextRef = useRef('')
   const recognitionErrorRef = useRef(false)
+  const rateLimitedUntilRef = useRef(0)
   const openRef = useRef(open)
   const seenAdminRequestIdsRef = useRef(new Set())
   const seenAdminOrderIdsRef = useRef(new Set())
@@ -277,6 +336,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     turnLockRef.current = false
     speechActiveRef.current = false
     speechStartPendingRef.current = false
+    setIsSpeaking(false)
     setBusy(false)
     setListening(true)
     setLiveAgentStatus('listening')
@@ -286,6 +346,46 @@ const AlphaMatxAgentPanel = ({ user }) => {
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
   }, [messages, busy, open])
+
+  const persistedChatSessions = useMemo(() => {
+    const safeMessages = messages
+      .filter((entry) => ['user', 'assistant'].includes(entry.role) && typeof entry.content === 'string')
+      .map(({ id, role, content }) => ({ id, role, content }))
+      .slice(-100)
+    const lastMessageTime = Number(messages.at(-1)?.id?.split('-')[0])
+    return chatSessions.map((chat) => chat.id === selectedChatId
+      ? {
+        ...chat,
+        title: getChatTitle(safeMessages),
+        updatedAt: Number.isFinite(lastMessageTime) && lastMessageTime > 0
+          ? lastMessageTime
+          : chat.updatedAt,
+        messages: safeMessages,
+      }
+      : chat)
+  }, [chatSessions, messages, selectedChatId])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(chatStorageKey, JSON.stringify(persistedChatSessions))
+      } catch (storageError) {
+        console.warn('Alpha_MATX chat history could not be saved.', storageError)
+        setError('Chat history could not be saved on this device.')
+      }
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [persistedChatSessions, chatStorageKey])
+
+  const markUserSpeechActivity = (active, decayMs = 0) => {
+    window.clearTimeout(userSpeechSilenceTimerRef.current)
+    setIsUserSpeaking(active)
+    if (active && decayMs > 0) {
+      userSpeechSilenceTimerRef.current = window.setTimeout(() => {
+        setIsUserSpeaking(false)
+      }, decayMs)
+    }
+  }
 
   useEffect(() => {
     if (!('speechSynthesis' in window)) return undefined
@@ -343,11 +443,13 @@ const AlphaMatxAgentPanel = ({ user }) => {
     const requestId = speechRequestIdRef.current
     const utterance = new SpeechSynthesisUtterance(replyText)
     utterance.lang = language
+    utterance.rate = 0.94
+    utterance.pitch = 1
     const prefix = language.split('-')[0].toLowerCase()
     const preferred = availableVoices.find((candidate) => candidate.name === adminVoice)
-    const voice = preferred?.lang.toLowerCase().startsWith(prefix)
-      ? preferred
-      : availableVoices.find((candidate) => candidate.lang.toLowerCase().startsWith(prefix))
+    const voice = availableVoices.find((candidate) => candidate.lang.toLowerCase() === language.toLowerCase())
+      || (preferred?.lang.toLowerCase().startsWith(prefix) ? preferred : null)
+      || availableVoices.find((candidate) => candidate.lang.toLowerCase().startsWith(prefix))
     if (voice) utterance.voice = voice
     const finishUtterance = () => {
       if (requestId !== speechRequestIdRef.current) return
@@ -356,6 +458,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
         if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return
         speechActiveRef.current = false
         speechStartPendingRef.current = false
+        setIsSpeaking(false)
         if (!conversationBusyRef.current) turnLockRef.current = false
         setLiveAgentStatus(conversationBusyRef.current
           ? 'thinking'
@@ -365,6 +468,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     }
     utterance.onend = finishUtterance
     utterance.onerror = finishUtterance
+    setIsSpeaking(true)
     window.speechSynthesis.speak(utterance)
   }
   useEffect(() => {
@@ -377,6 +481,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     speechActiveRef.current = false
     window.clearTimeout(speechSilenceTimerRef.current)
     window.clearTimeout(speechRestartTimerRef.current)
+    window.clearTimeout(userSpeechSilenceTimerRef.current)
     abortControllerRef.current?.abort()
     stopNativeSpeech()
     speechRecognitionRef.current?.stop()
@@ -678,6 +783,14 @@ const AlphaMatxAgentPanel = ({ user }) => {
     event?.preventDefault()
     const content = normalizeTranscript(voiceTranscript || message)
     if (!content || turnLockRef.current || conversationBusyRef.current || busy) return
+    const cooldownSeconds = Math.ceil((rateLimitedUntilRef.current - Date.now()) / 1000)
+    if (cooldownSeconds > 0) {
+      const cooldownMessage = `The assistant is busy. Please try again in ${cooldownSeconds} seconds.`
+      setError(cooldownMessage)
+      setVoiceMessage(`Please wait ${cooldownSeconds}s before trying again.`)
+      setLiveAgentStatus(liveVoiceRef.current ? 'listening' : 'idle')
+      return
+    }
     const now = Date.now()
     if (
       voiceTranscript
@@ -745,7 +858,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
       })
       if (!response.ok) {
         const data = await response.json().catch(() => ({}))
-        throw new Error(data.message || 'The AI assistant could not complete this request.')
+        const requestError = new Error(data.message || 'The AI assistant could not complete this request.')
+        requestError.status = response.status
+        requestError.retryAfter = response.headers.get('Retry-After')
+        throw requestError
       }
 
       if (!response.body) throw new Error('Streaming is not supported by this browser.')
@@ -833,6 +949,15 @@ const AlphaMatxAgentPanel = ({ user }) => {
     } catch (requestError) {
       if (requestError.name === 'AbortError') {
         if (assistantId) setMessages((current) => current.filter((entry) => entry.id !== assistantId))
+      } else if (requestError.status === 429) {
+        const retryAfter = Number(requestError.retryAfter)
+        const waitSeconds = Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.ceil(retryAfter)
+          : 30
+        rateLimitedUntilRef.current = Date.now() + waitSeconds * 1000
+        const rateLimitMessage = `The assistant is busy. Please try again in ${waitSeconds} seconds.`
+        setError(rateLimitMessage)
+        setVoiceMessage(`Please wait ${waitSeconds}s before trying again.`)
       } else {
         setError(requestError.message)
       }
@@ -932,7 +1057,13 @@ const AlphaMatxAgentPanel = ({ user }) => {
         : currentStatus === 'thinking' ? 'Thinking…' : liveVoiceRef.current ? 'Listening…' : 'Voice input ready.')
     }
     recognition.onspeechstart = () => {
-      if (liveVoiceRef.current) speechStartPendingRef.current = true
+      if (liveVoiceRef.current) {
+        speechStartPendingRef.current = true
+        if (!speechActiveRef.current) markUserSpeechActivity(true, 900)
+      }
+    }
+    recognition.onspeechend = () => {
+      markUserSpeechActivity(false)
     }
     recognition.onresult = (event) => {
       if (speechRecognitionRef.current !== recognition) return
@@ -966,6 +1097,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
           || isAssistantSpeechEcho(candidateTranscript, assistantSpeechTextRef.current)
         ) return
         interruptForBargeIn()
+        markUserSpeechActivity(true, 700)
       } else if (
         liveVoiceRef.current
         && Date.now() - lastSentTranscriptRef.current.time < 1800
@@ -973,6 +1105,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
       ) {
         return
       }
+      if (candidateTranscript && !speechActiveRef.current) markUserSpeechActivity(true, 700)
       if (transcript) {
         const now = Date.now()
         const normalizedTranscript = normalizeTranscript(transcript)
@@ -1030,6 +1163,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     }
     recognition.onend = () => {
       if (speechRecognitionRef.current === recognition) speechRecognitionRef.current = null
+      markUserSpeechActivity(false)
       if (liveVoiceRef.current) {
         setListening(true)
         setLiveAgentStatus(speechActiveRef.current
@@ -1075,6 +1209,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
     if (liveVoiceRef.current) {
       liveVoiceRef.current = false
       setLiveVoice(false)
+      speechActiveRef.current = false
+      setIsSpeaking(false)
+      markUserSpeechActivity(false)
+      window.speechSynthesis?.cancel()
       setLiveAgentStatus('idle')
       window.clearTimeout(speechSilenceTimerRef.current)
       speechSilenceTimerRef.current = null
@@ -1099,6 +1237,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const closeAssistant = () => {
     liveVoiceRef.current = false
     speechActiveRef.current = false
+    setIsSpeaking(false)
+    markUserSpeechActivity(false)
     conversationBusyRef.current = false
     turnLockRef.current = false
     speechStartPendingRef.current = false
@@ -1119,6 +1259,60 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const toggleAssistant = () => {
     if (open) closeAssistant()
     else setOpen(true)
+  }
+
+  const startNewChat = () => {
+    if (busy) return
+    setMenuOpen(false)
+    setMessage('')
+    setError('')
+    setVoiceMessage('')
+    setPendingSellerDraft(null)
+    if (!messages.length) return
+    const newChat = createChatSession()
+    setChatSessions([newChat, ...persistedChatSessions].slice(0, 40))
+    setSelectedChatId(newChat.id)
+    setMessages([])
+  }
+
+  const switchChat = (chatId) => {
+    if (busy || chatId === selectedChatId) {
+      setMenuOpen(false)
+      return
+    }
+    const selectedChat = persistedChatSessions.find((chat) => chat.id === chatId)
+    if (!selectedChat) return
+    setSelectedChatId(selectedChat.id)
+    setMessages(selectedChat.messages)
+    setMessage('')
+    setError('')
+    setVoiceMessage('')
+    setPendingSellerDraft(null)
+    speechTranscriptRef.current = ''
+    interimTranscriptRef.current = ''
+    setMenuOpen(false)
+  }
+
+  const deleteChat = (chatId) => {
+    if (busy) return
+    const chatToDelete = persistedChatSessions.find((chat) => chat.id === chatId)
+    if (!chatToDelete) return
+    if (!window.confirm(`Delete "${chatToDelete.title}" from this device? This cannot be undone.`)) return
+
+    const remainingChats = persistedChatSessions.filter((chat) => chat.id !== chatId)
+    if (remainingChats.length === 0) remainingChats.push(createChatSession())
+    setChatSessions(remainingChats)
+    if (chatId === selectedChatId) {
+      const nextChat = remainingChats
+        .slice()
+        .sort((first, second) => second.updatedAt - first.updatedAt)[0]
+      setSelectedChatId(nextChat.id)
+      setMessages(nextChat.messages)
+      setMessage('')
+      setError('')
+      setPendingSellerDraft(null)
+    }
+    setMenuOpen(false)
   }
 
   const getBriefing = async () => {
@@ -1150,6 +1344,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
       if (enabled) {
         window.speechSynthesis?.cancel()
         speechActiveRef.current = false
+        setIsSpeaking(false)
         setLiveAgentStatus(liveVoiceRef.current ? 'listening' : 'idle')
       }
       return !enabled
@@ -1175,6 +1370,45 @@ const AlphaMatxAgentPanel = ({ user }) => {
               </button>
               {menuOpen && (
                 <div className="alpha-agent-menu" role="menu" aria-label="Assistant options">
+                  <button type="button" role="menuitem" disabled={busy} onClick={startNewChat}>
+                    <MessageSquarePlus size={15} /> New Chat
+                  </button>
+                  <div className="alpha-agent-history-heading"><History size={14} /> Chat History</div>
+                  <div className="alpha-agent-chat-history">
+                    {persistedChatSessions
+                      .filter((chat) => chat.messages.some((entry) => entry.role === 'user'))
+                      .sort((first, second) => second.updatedAt - first.updatedAt)
+                      .map((chat) => (
+                        <div className={`alpha-agent-history-item${chat.id === selectedChatId ? ' is-selected' : ''}`} key={chat.id}>
+                          <button
+                            type="button"
+                            className="alpha-agent-history-select"
+                            disabled={busy}
+                            onClick={() => switchChat(chat.id)}
+                            aria-current={chat.id === selectedChatId ? 'true' : undefined}
+                          >
+                            <span>{chat.title}</span>
+                            <small>{chat.updatedAt ? new Date(chat.updatedAt).toLocaleDateString() : 'Saved chat'}</small>
+                          </button>
+                          <button
+                            type="button"
+                            className="alpha-agent-history-delete"
+                            disabled={busy}
+                            onClick={() => deleteChat(chat.id)}
+                            aria-label={`Delete chat: ${chat.title}`}
+                            title="Delete chat"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    {!persistedChatSessions.some((chat) => chat.messages.some((entry) => entry.role === 'user')) && (
+                      <small className="alpha-agent-history-empty">Your saved chats will appear here.</small>
+                    )}
+                  </div>
+                  <button type="button" role="menuitem" disabled={busy || !messages.length} onClick={() => deleteChat(selectedChatId)}>
+                    <Trash2 size={15} /> Delete Current Chat
+                  </button>
                   <label>
                     <span>Language mode</span>
                     <select value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)}>
@@ -1355,7 +1589,11 @@ const AlphaMatxAgentPanel = ({ user }) => {
           </div>
           {liveVoice && (
             <div className="alpha-agent-live-stage" role="dialog" aria-label="Live voice conversation">
-              <div className={`alpha-agent-gemini-orb is-${liveAgentStatus}`} aria-live="polite">
+              <div
+                className={`alpha-agent-gemini-orb${isUserSpeaking ? ' is-user-speaking' : ''}${isSpeaking ? ' is-speaking' : ''}`}
+                aria-live="polite"
+                aria-label={isSpeaking ? 'Assistant speaking' : isUserSpeaking ? 'You are speaking' : 'Voice orb idle'}
+              >
                 <span className="alpha-agent-gemini-core" />
               </div>
               <strong>{liveAgentStatus === 'thinking' ? 'Thinking' : liveAgentStatus === 'speaking' ? 'Speaking' : 'Listening'}</strong>
