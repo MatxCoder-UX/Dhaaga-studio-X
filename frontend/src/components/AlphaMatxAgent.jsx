@@ -145,6 +145,21 @@ const normalizeTranscript = (text) => text
   .replace(/\b(\w+)(?:\s+\1\b)+/gi, '$1')
   .trim()
 
+const normalizeSpeechForComparison = (text) => normalizeTranscript(
+  text.toLowerCase().replace(/[.,!?;:'"(){}]/g, ' '),
+)
+
+const isAssistantSpeechEcho = (transcript, assistantSpeech) => {
+  const heard = normalizeSpeechForComparison(transcript)
+  const spoken = normalizeSpeechForComparison(assistantSpeech)
+  if (!heard || !spoken) return false
+  if (spoken.includes(heard)) return true
+  const heardWords = heard.split(' ').filter((word) => word.length > 1)
+  if (heardWords.length < 2) return false
+  const spokenWords = new Set(spoken.split(' '))
+  return heardWords.every((word) => spokenWords.has(word))
+}
+
 const mergeSpeechTranscript = (current, incoming) => {
   const previousWords = normalizeTranscript(current).split(' ').filter(Boolean)
   const nextWords = normalizeTranscript(incoming).split(' ').filter(Boolean)
@@ -176,9 +191,7 @@ const conciseRomanUrduReply = (text) => {
   return sentences
     .map((sentence) => sentence.trim())
     .filter(Boolean)
-    .slice(0, 2)
     .join(' ')
-    .slice(0, 360)
 }
 
 const AlphaMatxAgent = () => {
@@ -227,7 +240,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const isLiveRef = useRef(false)
   const liveVoiceRef = isLiveRef
   const conversationBusyRef = useRef(false)
+  const turnLockRef = useRef(false)
   const speechActiveRef = useRef(false)
+  const speechStartPendingRef = useRef(false)
+  const assistantSpeechTextRef = useRef('')
   const recognitionErrorRef = useRef(false)
   const openRef = useRef(open)
   const seenAdminRequestIdsRef = useRef(new Set())
@@ -251,14 +267,16 @@ const AlphaMatxAgentPanel = ({ user }) => {
   }
 
   const interruptForBargeIn = () => {
-    const wasActive = speechActiveRef.current || conversationBusyRef.current
+    const wasActive = speechActiveRef.current
     if (!wasActive) return
     stopNativeSpeech()
     window.speechSynthesis?.cancel()
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
     conversationBusyRef.current = false
+    turnLockRef.current = false
     speechActiveRef.current = false
+    speechStartPendingRef.current = false
     setBusy(false)
     setListening(true)
     setLiveAgentStatus('listening')
@@ -291,9 +309,23 @@ const AlphaMatxAgentPanel = ({ user }) => {
   }, [open, isAdmin])
 
   const resumeLiveVoice = () => {
-    if (!liveVoiceRef.current || !openRef.current || conversationBusyRef.current || speechActiveRef.current) return
+    if (
+      !liveVoiceRef.current
+      || !openRef.current
+      || turnLockRef.current
+      || conversationBusyRef.current
+      || speechActiveRef.current
+      || speechRecognitionRef.current
+    ) return
     window.setTimeout(() => {
-      if (liveVoiceRef.current && openRef.current && !conversationBusyRef.current && !speechActiveRef.current) {
+      if (
+        liveVoiceRef.current
+        && openRef.current
+        && !turnLockRef.current
+        && !conversationBusyRef.current
+        && !speechActiveRef.current
+        && !speechRecognitionRef.current
+      ) {
         startListeningRef.current?.(true)
       }
     }, 180)
@@ -303,6 +335,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
     if (!voiceEnabled || !text?.trim() || !('speechSynthesis' in window)) return
     const replyText = enforceRomanUrduScript(text, speechLanguage).trim()
     if (!replyText) return
+    speechStartPendingRef.current = false
+    assistantSpeechTextRef.current = replyText
     speechActiveRef.current = true
     setLiveAgentStatus('speaking')
     const language = getSpeechLocale(replyText, speechLanguage)
@@ -321,7 +355,11 @@ const AlphaMatxAgentPanel = ({ user }) => {
         if (requestId !== speechRequestIdRef.current) return
         if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return
         speechActiveRef.current = false
-        setLiveAgentStatus(liveVoiceRef.current ? 'listening' : 'idle')
+        speechStartPendingRef.current = false
+        if (!conversationBusyRef.current) turnLockRef.current = false
+        setLiveAgentStatus(conversationBusyRef.current
+          ? 'thinking'
+          : liveVoiceRef.current ? 'listening' : 'idle')
         resumeLiveVoice()
       }, 0)
     }
@@ -639,7 +677,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const sendMessage = async (event, voiceTranscript) => {
     event?.preventDefault()
     const content = normalizeTranscript(voiceTranscript || message)
-    if (!content || conversationBusyRef.current || busy) return
+    if (!content || turnLockRef.current || conversationBusyRef.current || busy) return
     const now = Date.now()
     if (
       voiceTranscript
@@ -651,6 +689,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
     setError('')
     setVoiceMessage('')
     conversationBusyRef.current = true
+    turnLockRef.current = true
+    speechStartPendingRef.current = false
     setLiveAgentStatus('thinking')
     const romanUrduMode = isRomanUrduText(content)
     abortControllerRef.current?.abort()
@@ -713,7 +753,6 @@ const AlphaMatxAgentPanel = ({ user }) => {
       const decoder = new TextDecoder()
       let buffer = ''
       let streamingReply = ''
-      let streamingSpeechBuffer = ''
       let finalData = null
       while (true) {
         const { done, value } = await reader.read()
@@ -729,17 +768,12 @@ const AlphaMatxAgentPanel = ({ user }) => {
               : enforceRomanUrduScript(eventData.text, speechLanguage)
             if (!safeText) continue
             streamingReply += safeText
-            streamingSpeechBuffer += safeText
             setMessages((current) => {
               const exists = current.some((entry) => entry.id === assistantId)
               return exists
                 ? current.map((entry) => entry.id === assistantId ? { ...entry, content: streamingReply } : entry)
                 : [...current, { id: assistantId, role: 'assistant', content: streamingReply }]
             })
-            if (/[.!?।؟]\s*$/.test(streamingSpeechBuffer)) {
-              speak(streamingSpeechBuffer.trim())
-              streamingSpeechBuffer = ''
-            }
           } else if (eventData.type === 'done') {
             finalData = eventData
           } else if (eventData.type === 'error') {
@@ -781,6 +815,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
           ))
           : [...current, { ...assistantMessage, id: assistantId, content: data.reply || streamingReply }]
       })
+      setBusy(false)
+      speak(data.reply)
       if (data.action?.type === 'approve_seller_product' && !approveImmediately) {
         setError('For safety, say “approve” with the product name or use the confirmation button.')
       } else if (data.action?.type === 'approve_seller_account' && !approveSellerImmediately) {
@@ -794,7 +830,6 @@ const AlphaMatxAgentPanel = ({ user }) => {
           await executeAction(data.action, data.products || [])
         }
       }
-      if (streamingSpeechBuffer.trim()) speak(streamingSpeechBuffer.trim())
     } catch (requestError) {
       if (requestError.name === 'AbortError') {
         if (assistantId) setMessages((current) => current.filter((entry) => entry.id !== assistantId))
@@ -806,7 +841,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
         abortControllerRef.current = null
         conversationBusyRef.current = false
         setBusy(false)
-        setLiveAgentStatus(liveVoiceRef.current ? (speechActiveRef.current ? 'speaking' : 'listening') : 'idle')
+        if (!speechActiveRef.current) turnLockRef.current = false
+        setLiveAgentStatus(speechActiveRef.current
+          ? 'speaking'
+          : liveVoiceRef.current ? 'listening' : 'idle')
         inputRef.current?.focus()
         if (liveVoiceRef.current && !speechActiveRef.current) resumeLiveVoice()
       }
@@ -843,7 +881,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
       speechTranscriptRef.current = ''
       interimTranscriptRef.current = ''
       speechSilenceTimerRef.current = null
-      if (!completeTranscript || conversationBusyRef.current) return
+      if (!completeTranscript || turnLockRef.current || conversationBusyRef.current) return
       setVoiceMessage('Heard you. Thinking…')
       setLiveAgentStatus('thinking')
       sendMessageRef.current?.(null, completeTranscript)
@@ -885,13 +923,19 @@ const AlphaMatxAgentPanel = ({ user }) => {
     finalizedSpeechResultIndexesRef.current = new Set()
     recognition.onstart = () => {
       setListening(true)
-      setLiveAgentStatus(liveVoiceRef.current ? 'listening' : 'idle')
-      setVoiceMessage(liveVoiceRef.current ? 'Listening…' : 'Voice input ready.')
+      const currentStatus = speechActiveRef.current
+        ? 'speaking'
+        : conversationBusyRef.current || turnLockRef.current ? 'thinking' : liveVoiceRef.current ? 'listening' : 'idle'
+      setLiveAgentStatus(currentStatus)
+      setVoiceMessage(currentStatus === 'speaking'
+        ? 'Speaking…'
+        : currentStatus === 'thinking' ? 'Thinking…' : liveVoiceRef.current ? 'Listening…' : 'Voice input ready.')
     }
     recognition.onspeechstart = () => {
-      interruptForBargeIn()
+      if (liveVoiceRef.current) speechStartPendingRef.current = true
     }
     recognition.onresult = (event) => {
+      if (speechRecognitionRef.current !== recognition) return
       const finalParts = []
       const interimParts = []
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
@@ -906,10 +950,29 @@ const AlphaMatxAgentPanel = ({ user }) => {
           interimParts.push(transcript)
         }
       }
-      if ((speechActiveRef.current || conversationBusyRef.current) && interimParts.some((part) => part.trim())) {
-        interruptForBargeIn()
-      }
       const transcript = finalParts.join(' ').trim()
+      const interimTranscript = normalizeTranscript(interimParts.join(' '))
+      const candidateTranscript = normalizeTranscript([transcript, interimTranscript].filter(Boolean).join(' '))
+      if (conversationBusyRef.current && !speechActiveRef.current) {
+        speechStartPendingRef.current = false
+        return
+      }
+      if (turnLockRef.current && !speechActiveRef.current) return
+      if (speechActiveRef.current) {
+        if (
+          !liveVoiceRef.current
+          || !speechStartPendingRef.current
+          || !candidateTranscript
+          || isAssistantSpeechEcho(candidateTranscript, assistantSpeechTextRef.current)
+        ) return
+        interruptForBargeIn()
+      } else if (
+        liveVoiceRef.current
+        && Date.now() - lastSentTranscriptRef.current.time < 1800
+        && isAssistantSpeechEcho(candidateTranscript, assistantSpeechTextRef.current)
+      ) {
+        return
+      }
       if (transcript) {
         const now = Date.now()
         const normalizedTranscript = normalizeTranscript(transcript)
@@ -921,7 +984,6 @@ const AlphaMatxAgentPanel = ({ user }) => {
         lastFinalTranscriptRef.current = { text: normalizedTranscript, time: now }
         speechTranscriptRef.current = mergeSpeechTranscript(speechTranscriptRef.current, transcript)
       }
-      const interimTranscript = normalizeTranscript(interimParts.join(' '))
       if (interimTranscript) {
         interimTranscriptRef.current = interimTranscript
       } else if (transcript) {
@@ -936,14 +998,19 @@ const AlphaMatxAgentPanel = ({ user }) => {
         setLiveAgentStatus('listening')
         scheduleSpeechTurn()
       }
+      if (!candidateTranscript) speechStartPendingRef.current = false
     }
     recognitionErrorRef.current = false
     recognition.onerror = (event) => {
       if (liveVoiceRef.current && (event.error === 'no-speech' || event.error === 'network' || event.error === 'aborted')) {
         recognitionErrorRef.current = false
         setListening(true)
-        setLiveAgentStatus(conversationBusyRef.current ? 'thinking' : 'listening')
-        setVoiceMessage(conversationBusyRef.current ? 'Thinking…' : 'Listening…')
+        setLiveAgentStatus(speechActiveRef.current
+          ? 'speaking'
+          : conversationBusyRef.current || turnLockRef.current ? 'thinking' : 'listening')
+        setVoiceMessage(speechActiveRef.current
+          ? 'Speaking…'
+          : conversationBusyRef.current || turnLockRef.current ? 'Thinking…' : 'Listening…')
         return
       }
       const errorMessages = {
@@ -965,7 +1032,9 @@ const AlphaMatxAgentPanel = ({ user }) => {
       if (speechRecognitionRef.current === recognition) speechRecognitionRef.current = null
       if (liveVoiceRef.current) {
         setListening(true)
-        setLiveAgentStatus(conversationBusyRef.current ? 'thinking' : 'listening')
+        setLiveAgentStatus(speechActiveRef.current
+          ? 'speaking'
+          : conversationBusyRef.current ? 'thinking' : turnLockRef.current ? 'thinking' : 'listening')
         window.clearTimeout(speechRestartTimerRef.current)
         speechRestartTimerRef.current = window.setTimeout(() => {
           if (liveVoiceRef.current) startListeningRef.current?.(true)
@@ -1031,6 +1100,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
     liveVoiceRef.current = false
     speechActiveRef.current = false
     conversationBusyRef.current = false
+    turnLockRef.current = false
+    speechStartPendingRef.current = false
     setLiveVoice(false)
     setLiveAgentStatus('idle')
     setOpen(false)
