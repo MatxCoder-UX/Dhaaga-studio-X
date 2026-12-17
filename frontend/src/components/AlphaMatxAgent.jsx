@@ -109,7 +109,7 @@ const getLocalAdminSection = (value) => {
 }
 
 const getSpeechLocale = (text, selectedLanguage) => {
-  if (selectedLanguage === 'roman-urdu') return /\b(?:the|and|please|hello|shop|product|order)\b/i.test(text) ? 'en-IN' : 'ur-PK'
+  if (selectedLanguage === 'roman-urdu') return 'ur-PK'
   if (selectedLanguage === 'hi-IN') return 'hi-IN'
   if (selectedLanguage === 'en-US') return 'en-US'
   if (selectedLanguage !== 'auto') return selectedLanguage

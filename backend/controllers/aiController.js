@@ -5,12 +5,11 @@ import Complaint from '../models/Complaint.js';
 import AgentActivityLog from '../models/AgentActivityLog.js';
 import mongoose from 'mongoose';
 import {
-  generateSpeechResponse,
   generateStructuredResponse,
   generateStreamingResponse,
   verifyPaymentSlipImage,
-  GEMINI_TTS_VOICES,
 } from '../services/geminiService.js';
+import { generateSpeechResponse, GEMINI_TTS_VOICES } from '../services/geminiTtsService.js';
 import { getApprovedProductDepartments } from '../services/productCategories.js';
 
 const productDraftSchema = {
