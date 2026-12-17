@@ -22,6 +22,11 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom'
 import useAuth from '../context/useAuth'
 import { useCart } from '../context/useCart'
+import {
+  isAssistantSpeechEcho,
+  mergeSpeechTranscript,
+  normalizeTranscript,
+} from '../lib/alphaMatxSpeech'
 import ImageCropUploader from './ImageCropUploader'
 import { API_URL, apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
 
@@ -151,15 +156,6 @@ const isRomanUrduText = (text) => (
   && /\b(?:mujhe|chahiye|dikhao|dikhayen|batao|kya|kaise|kyun|hai|hain|hy|acha|yaar|kar(?:na|do|dein)|aur|mein|mera|meri|hal|haal|shukriya|kahan|kaisa|kaisi|ho|ap|tum|aap|raha|rahi|rahe|wala|wali|ka|ki|ke)\b/i.test(text)
 )
 
-const normalizeTranscript = (text) => text
-  .replace(/\s+/g, ' ')
-  .replace(/\b(\w+)(?:\s+\1\b)+/gi, '$1')
-  .trim()
-
-const normalizeSpeechForComparison = (text) => normalizeTranscript(
-  text.toLowerCase().replace(/[.,!?;:'"(){}]/g, ' '),
-)
-
 const createChatSession = (messages = []) => ({
   id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   title: 'New chat',
@@ -204,36 +200,6 @@ const getChatTitle = (messages) => {
   return firstUserMessage.length > 42 ? `${firstUserMessage.slice(0, 39)}…` : firstUserMessage
 }
 
-const isAssistantSpeechEcho = (transcript, assistantSpeech) => {
-  const heard = normalizeSpeechForComparison(transcript)
-  const spoken = normalizeSpeechForComparison(assistantSpeech)
-  if (!heard || !spoken) return false
-  if (spoken.includes(heard)) return true
-  const heardWords = heard.split(' ').filter((word) => word.length > 1)
-  if (heardWords.length < 2) return false
-  const spokenWords = new Set(spoken.split(' '))
-  return heardWords.every((word) => spokenWords.has(word))
-}
-
-const mergeSpeechTranscript = (current, incoming) => {
-  const previousWords = normalizeTranscript(current).split(' ').filter(Boolean)
-  const nextWords = normalizeTranscript(incoming).split(' ').filter(Boolean)
-  if (!previousWords.length) return nextWords.join(' ')
-  if (!nextWords.length) return previousWords.join(' ')
-  const previous = previousWords.join(' ').toLowerCase()
-  const next = nextWords.join(' ').toLowerCase()
-  if (previous === next || previous.startsWith(`${next} `)) return previousWords.join(' ')
-  if (next.startsWith(`${previous} `)) return nextWords.join(' ')
-  let overlap = Math.min(previousWords.length, nextWords.length)
-  while (overlap > 0) {
-    const tail = previousWords.slice(-overlap).join(' ').toLowerCase()
-    const head = nextWords.slice(0, overlap).join(' ').toLowerCase()
-    if (tail === head) break
-    overlap -= 1
-  }
-  return [...previousWords, ...nextWords.slice(overlap)].join(' ')
-}
-
 const conciseRomanUrduReply = (text) => {
   if (!text) return ''
   const cleaned = text
@@ -241,7 +207,7 @@ const conciseRomanUrduReply = (text) => {
     .replace(/\s+/g, ' ')
     .replace(/(?:\s*[,;.!?]+\s*){2,}/g, '. ')
     .trim()
-  if (!cleaned) return 'Samajh gaya.'
+  if (!cleaned) return ''
   const sentences = cleaned.match(/[^.!?]+[.!?]?/g) || [cleaned]
   return sentences
     .map((sentence) => sentence.trim())
@@ -319,6 +285,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const nativeAudioUrlRef = useRef('')
   const speechFetchControllerRef = useRef(null)
   const speechRequestIdRef = useRef(0)
+  const assistantSpeechEndedAtRef = useRef(0)
   const sendMessageRef = useRef(null)
   const startListeningRef = useRef(null)
   const speakRef = useRef(null)
@@ -499,6 +466,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     stopNativeSpeech()
     speechStartPendingRef.current = false
     assistantSpeechTextRef.current = replyText
+    assistantSpeechEndedAtRef.current = 0
     speechActiveRef.current = true
     setIsSpeaking(true)
     setLiveAgentStatus('speaking')
@@ -516,6 +484,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       nativeAudioUrlRef.current = ''
       speechActiveRef.current = false
       speechStartPendingRef.current = false
+      assistantSpeechEndedAtRef.current = Date.now()
       setIsSpeaking(false)
       if (playbackError) {
         setError(playbackError)
@@ -532,10 +501,15 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
 
     const playGeminiAudio = async () => {
       try {
-        const response = await fetch(`${API_URL}/ai/speech`, {
+        const token = localStorage.getItem('ecommerce-token')
+        const speechPath = isAdmin ? '/ai/admin/speech' : '/ai/speech'
+        const response = await fetch(`${API_URL}${speechPath}`, {
           method: 'POST',
           signal: requestController.signal,
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
           body: JSON.stringify({ text: replyText, voice: geminiVoice, language }),
         })
         const data = await response.json().catch(() => ({}))
@@ -909,26 +883,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     setMessages((current) => [...current, { id: `${Date.now()}-user`, role: 'user', content }])
     setBusy(true)
     let assistantId = ''
+    const localAdminSection = isAdmin ? getLocalAdminSection(content) : ''
     try {
       if (isSeller && pendingSellerDraft && isAffirmativeConfirmation(content)) {
         const result = await submitSellerProductDraft(pendingSellerDraft)
         if (result) speak(result.message)
         return
-      }
-      if (isAdmin) {
-        const localSection = getLocalAdminSection(content)
-        if (localSection) {
-          navigate(`/admin?section=${encodeURIComponent(adminSections[localSection])}`)
-          const sectionName = localSection.replace('-', ' ')
-          const localReply = `Opening ${sectionName}.`
-          setMessages((current) => [...current, {
-            id: `${Date.now()}-navigation`,
-            role: 'assistant',
-            content: localReply,
-          }])
-          speak(localReply)
-          return
-        }
       }
       assistantId = `${Date.now()}-assistant-stream`
 
@@ -997,6 +957,9 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       data.reply = romanUrduMode
         ? conciseRomanUrduReply(enforceRomanUrduScript(data.reply || streamingReply, 'roman-urdu'))
         : enforceRomanUrduScript(data.reply || streamingReply, speechLanguage)
+      if (!data.reply.trim()) {
+        throw new Error('Gemini did not return a readable reply. Please ask again.')
+      }
       const approveImmediately = data.action?.type === 'approve_seller_product' && isExplicitApproval(content)
       const confirmPaymentImmediately = data.action?.type === 'confirm_payment'
         && isExplicitPaymentConfirmation(content)
@@ -1025,6 +988,9 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
           : [...current, { ...assistantMessage, id: assistantId, content: data.reply || streamingReply }]
       })
       setBusy(false)
+      if (localAdminSection) {
+        navigate(`/admin?section=${encodeURIComponent(adminSections[localAdminSection])}`)
+      }
       speak(data.reply)
       if (data.action?.type === 'approve_seller_product' && !approveImmediately) {
         setError('For safety, say “approve” with the product name or use the confirmation button.')
@@ -1119,9 +1085,8 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Recognition) {
-      setVoiceMessage('Voice recognition is not available in this browser.')
-      liveVoiceRef.current = false
-      setLiveVoice(false)
+      setVoiceMessage('Voice recognition is not available in this browser. You can still type your message.')
+      setListening(false)
       setLiveAgentStatus('idle')
       return
     }
@@ -1193,6 +1158,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
         markUserSpeechActivity(true, 700)
       } else if (
         liveVoiceRef.current
+        && Date.now() - assistantSpeechEndedAtRef.current < 4000
+        && isAssistantSpeechEcho(candidateTranscript, assistantSpeechTextRef.current)
+      ) {
+        return
+      } else if (
+        liveVoiceRef.current
         && Date.now() - lastSentTranscriptRef.current.time < 1800
         && isAssistantSpeechEcho(candidateTranscript, assistantSpeechTextRef.current)
       ) {
@@ -1222,7 +1193,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
           ? `Listening: ${interimTranscript.slice(0, 100)}`
           : 'Listening…')
         setLiveAgentStatus('listening')
-        scheduleSpeechTurn()
+        if (transcript) scheduleSpeechTurn()
       }
       if (!candidateTranscript) speechStartPendingRef.current = false
     }
@@ -1249,8 +1220,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       setVoiceMessage(errorMessages[event.error] || 'Voice input could not be captured. Check microphone permission and try again.')
       recognitionErrorRef.current = event.error !== 'no-speech'
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        liveVoiceRef.current = false
-        setLiveVoice(false)
+        recognitionErrorRef.current = true
+        setListening(false)
+        setLiveAgentStatus('idle')
+      } else if (event.error === 'audio-capture') {
+        recognitionErrorRef.current = true
+        setListening(false)
         setLiveAgentStatus('idle')
       }
     }
@@ -1258,6 +1233,11 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       if (speechRecognitionRef.current === recognition) speechRecognitionRef.current = null
       markUserSpeechActivity(false)
       if (liveVoiceRef.current) {
+        if (recognitionErrorRef.current) {
+          setListening(false)
+          setLiveAgentStatus('idle')
+          return
+        }
         setListening(true)
         setLiveAgentStatus(speechActiveRef.current
           ? 'speaking'
@@ -1839,7 +1819,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
               >
                 <span className="alpha-agent-gemini-core" />
               </div>
-              <strong>{liveAgentStatus === 'thinking' ? 'Thinking' : liveAgentStatus === 'speaking' ? 'Speaking' : 'Listening'}</strong>
+              <strong>{liveAgentStatus === 'thinking' ? 'Thinking' : liveAgentStatus === 'speaking' ? 'Speaking' : liveAgentStatus === 'idle' ? 'Paused' : 'Listening'}</strong>
               <small>{voiceMessage || 'Speak naturally…'}</small>
               <button type="button" onClick={toggleLiveVoice} aria-label="Close live voice mode"><X size={16} /></button>
             </div>
