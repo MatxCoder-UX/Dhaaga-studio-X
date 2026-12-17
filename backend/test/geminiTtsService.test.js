@@ -45,3 +45,31 @@ test('Gemini TTS rejects unsupported voices and missing audio', async () => {
     /no speech audio/,
   );
 });
+
+test('Gemini TTS aborts and reports timed-out requests', async () => {
+  let aborted = false;
+  const client = {
+    interactions: {
+      create(_request, { signal }) {
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('Request aborted.'));
+          }, { once: true });
+        });
+      },
+    },
+  };
+
+  await assert.rejects(
+    generateSpeechResponse({
+      text: 'Hello.',
+      voice: 'Aoede',
+      language: 'en-US',
+      timeoutMs: 10,
+      client,
+    }),
+    /timed out/,
+  );
+  assert.equal(aborted, true);
+});

@@ -172,6 +172,10 @@ const responseError = (res, error) => {
   if (error?.code === 'GEMINI_API_KEY_MISSING') {
     return res.status(503).json({ message: 'The AI assistant is not configured yet. Ask the administrator to set GEMINI_API_KEY.' });
   }
+  if (error?.name === 'TimeoutError') {
+    res.set('Retry-After', '5');
+    return res.status(504).json({ message: 'Gemini is taking longer than usual to respond. Please try again.' });
+  }
   if (status === 429 || status === 503) {
     res.set('Retry-After', '20');
     return res.status(503).json({ message: 'The AI assistant is busy. Please try again shortly.' });
