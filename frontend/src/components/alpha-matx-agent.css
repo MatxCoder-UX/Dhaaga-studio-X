@@ -7,10 +7,15 @@
 }
 
 .alpha-agent.is-open {
-  inset: 0;
+  position: fixed;
+  top: var(--alpha-agent-viewport-offset-top, 0px);
+  right: 0;
+  bottom: auto;
+  left: 0;
   z-index: 121;
   width: 100%;
-  height: 100dvh;
+  height: var(--alpha-agent-viewport-height, 100dvh);
+  overflow: hidden;
   background: rgb(18 31 25 / 22%);
   backdrop-filter: blur(8px);
 }
@@ -23,9 +28,11 @@
   position: absolute;
   inset: 0;
   width: min(760px, 100%);
-  height: 100dvh;
+  height: 100%;
+  max-height: 100%;
   min-height: 0;
   margin: 0 auto;
+  box-sizing: border-box;
   border: 0;
   border-radius: 0;
   box-shadow: 0 18px 70px rgb(12 24 18 / 32%);
@@ -82,6 +89,7 @@
 
 .alpha-agent-panel {
   display: flex;
+  box-sizing: border-box;
   width: min(390px, calc(100vw - 28px));
   height: min(620px, calc(100dvh - 106px));
   min-height: 360px;
@@ -96,8 +104,13 @@
   animation: alpha-agent-enter 220ms cubic-bezier(.2, .8, .2, 1) both;
 }
 
+.alpha-agent.is-open .alpha-agent-panel {
+  min-height: 0;
+}
+
 .alpha-agent-header {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 10px;
   min-height: 60px;
@@ -259,11 +272,16 @@
 }
 
 .alpha-agent-history-item {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px;
   align-items: center;
   gap: 3px;
   border-radius: 10px;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .alpha-agent-history-item.is-selected {
@@ -271,7 +289,7 @@
 }
 
 .alpha-agent-history-select,
-.alpha-agent-history-delete {
+.alpha-agent-history-options {
   display: grid;
   min-width: 0;
   min-height: 36px;
@@ -286,7 +304,13 @@
 .alpha-agent-history-select {
   gap: 3px;
   padding: 5px 8px;
+  border-radius: 8px;
+  background: transparent;
   text-align: left;
+}
+
+.alpha-agent-history-select:hover {
+  background: rgb(230 237 228 / 70%);
 }
 
 .alpha-agent-history-select span {
@@ -302,18 +326,115 @@
 }
 
 .alpha-agent-history-select:disabled,
-.alpha-agent-history-delete:disabled {
+.alpha-agent-history-options:disabled {
   cursor: wait;
   opacity: .5;
 }
 
-.alpha-agent-history-delete {
+.alpha-agent-history-options {
   place-items: center;
   border-radius: 8px;
-  color: #8d5b50;
+  color: #68766d;
 }
 
-.alpha-agent-history-delete:hover {
+.alpha-agent-history-options:hover {
+  background: #e8eee6;
+}
+
+.alpha-agent-history-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  width: 100%;
+  gap: 2px;
+  border: 1px solid #e8e7df;
+  border-radius: 11px;
+  background: #fffefa;
+  box-shadow: 0 4px 12px rgb(24 39 31 / 10%);
+  padding: 4px;
+}
+
+.alpha-agent-history-actions button {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #34443a;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  padding: 6px 7px;
+  text-align: left;
+}
+
+.alpha-agent-history-actions button:hover {
+  background: #f2f5ef;
+}
+
+.alpha-agent-history-actions button:last-child {
+  color: #9d4339;
+}
+
+.alpha-agent-history-rename {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) 28px 28px;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 0 2px 5px;
+}
+
+.alpha-agent-history-rename input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #dfe6dc;
+  border-radius: 7px;
+  outline: 0;
+  background: #fff;
+  color: #34443a;
+  font: inherit;
+  font-size: 10px;
+  padding: 7px 6px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.alpha-agent-history-rename input:focus {
+  border-color: #78937e;
+  box-shadow: 0 0 0 2px rgb(111 145 118 / 14%);
+}
+
+.alpha-agent-history-rename button {
+  display: grid;
+  width: 28px;
+  height: 30px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: #edf4ed;
+  color: #315945;
+  cursor: pointer;
+  padding: 0;
+}
+
+.alpha-agent-history-rename button:last-child {
+  background: transparent;
+  color: #7c8279;
+}
+
+.alpha-agent-history-rename button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+.alpha-agent-history-rename button:hover {
+  background: #e3eee2;
+}
+
+.alpha-agent-history-rename button:last-child:hover {
   background: #f8eae6;
 }
 
@@ -325,7 +446,8 @@
 
 .alpha-agent-messages {
   display: flex;
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
@@ -537,6 +659,7 @@
 
 .alpha-agent-compose {
   display: grid;
+  flex: 0 0 auto;
   grid-template-columns: minmax(0, 1fr) 40px 40px;
   gap: 7px;
   padding: 10px 12px 7px;
@@ -841,21 +964,22 @@
 
 .alpha-agent.is-admin.is-open {
   position: fixed;
-  inset: auto;
+  top: var(--alpha-agent-viewport-offset-top, 0px);
   right: max(20px, env(safe-area-inset-right));
-  bottom: max(20px, env(safe-area-inset-bottom));
+  bottom: auto;
+  left: auto;
   width: auto;
-  height: auto;
+  height: var(--alpha-agent-viewport-height, 100dvh);
   background: transparent;
   backdrop-filter: none;
 }
 
 .alpha-agent.is-admin.is-open .alpha-agent-panel {
-  position: fixed;
-  inset: auto max(20px, env(safe-area-inset-right)) max(96px, calc(env(safe-area-inset-bottom) + 76px)) auto;
+  position: absolute;
+  inset: auto 0 76px auto;
   width: min(390px, calc(100vw - 28px));
-  height: min(620px, calc(100dvh - 112px));
-  min-height: 320px;
+  height: min(620px, calc(var(--alpha-agent-viewport-height, 100dvh) - 112px));
+  min-height: min(320px, calc(var(--alpha-agent-viewport-height, 100dvh) - 112px));
   margin: 0;
   border: 1px solid #e6e2d9;
   border-radius: 28px;
@@ -949,8 +1073,13 @@
 
 .alpha-agent-disclaimer {
   display: block;
+  flex: 0 0 auto;
   padding: 0 12px 9px;
   text-align: center;
+}
+
+.alpha-agent.is-open .alpha-agent-compose {
+  padding-bottom: max(7px, env(safe-area-inset-bottom));
 }
 
 .alpha-agent-messages {
@@ -983,14 +1112,13 @@
 
   .alpha-agent.is-admin.is-open {
     right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
   }
 
   .alpha-agent.is-admin.is-open .alpha-agent-panel {
-    inset: auto 12px max(82px, calc(env(safe-area-inset-bottom) + 70px)) auto;
+    inset: auto 0 12px auto;
     width: min(390px, calc(100vw - 24px));
-    height: min(620px, calc(100dvh - 94px));
-    min-height: 280px;
+    height: min(620px, calc(var(--alpha-agent-viewport-height, 100dvh) - 24px));
+    min-height: min(280px, calc(var(--alpha-agent-viewport-height, 100dvh) - 24px));
   }
 
   .alpha-agent-launcher {

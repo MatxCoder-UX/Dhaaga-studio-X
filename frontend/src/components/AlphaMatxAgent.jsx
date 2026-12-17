@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   MessageSquarePlus,
   PackageCheck,
+  Pencil,
   Send,
   ShoppingBag,
   Sparkles,
@@ -155,6 +156,7 @@ const normalizeSpeechForComparison = (text) => normalizeTranscript(
 const createChatSession = (messages = []) => ({
   id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   title: 'New chat',
+  isRenamed: false,
   updatedAt: Date.now(),
   messages,
 })
@@ -169,6 +171,7 @@ const readChatSessions = (storageKey) => {
       .map((chat) => ({
         id: chat.id,
         title: typeof chat.title === 'string' ? chat.title : 'New chat',
+        isRenamed: Boolean(chat.isRenamed),
         updatedAt: Number(chat.updatedAt) || 0,
         messages: chat.messages
           .filter((entry) => (
@@ -192,6 +195,27 @@ const getChatTitle = (messages) => {
   const firstUserMessage = messages.find((entry) => entry.role === 'user')?.content?.trim()
   if (!firstUserMessage) return 'New chat'
   return firstUserMessage.length > 42 ? `${firstUserMessage.slice(0, 39)}…` : firstUserMessage
+}
+
+const selectSpeechVoice = (voices, language, preferredName) => {
+  const prefix = language.split('-')[0].toLowerCase()
+  const compatibleVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith(prefix))
+  const preferred = compatibleVoices.find((voice) => voice.name === preferredName)
+  if (preferred) return preferred
+
+  const naturalVoiceNames = /\b(?:natural|neural|premium|enhanced|online|samantha|aria|jenny|ava|alloy|serena)\b/i
+  const lowQualityVoiceNames = /\b(?:compact|robotic|espeak|festival)\b/i
+  return compatibleVoices
+    .slice()
+    .sort((first, second) => {
+      const score = (voice) => (
+        (voice.lang.toLowerCase() === language.toLowerCase() ? 100 : 0)
+        + (naturalVoiceNames.test(voice.name) ? 35 : 0)
+        + (voice.localService === false ? 10 : 0)
+        - (lowQualityVoiceNames.test(voice.name) ? 50 : 0)
+      )
+      return score(second) - score(first)
+    })[0]
 }
 
 const isAssistantSpeechEcho = (transcript, assistantSpeech) => {
@@ -265,8 +289,11 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const [error, setError] = useState('')
   const [speechLanguage, setSpeechLanguage] = useState('auto')
   const [voiceEnabled, setVoiceEnabled] = useState(true)
-  const [adminVoice, setAdminVoice] = useState(() => localStorage.getItem('alpha-matx-admin-voice') || 'Kore')
+  const [adminVoice, setAdminVoice] = useState(() => localStorage.getItem('alpha-matx-admin-voice') || '')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [activeChatActionId, setActiveChatActionId] = useState('')
+  const [renamingChatId, setRenamingChatId] = useState('')
+  const [renameChatTitle, setRenameChatTitle] = useState('')
   const [availableVoices, setAvailableVoices] = useState([])
   const [voiceMessage, setVoiceMessage] = useState('')
   const [listening, setListening] = useState(false)
@@ -274,6 +301,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const [liveAgentStatus, setLiveAgentStatus] = useState('idle')
   const [isUserSpeaking, setIsUserSpeaking] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
+  const [viewportSize, setViewportSize] = useState(() => ({
+    height: typeof window === 'undefined' ? 0 : window.visualViewport?.height || window.innerHeight,
+    offsetTop: typeof window === 'undefined' ? 0 : window.visualViewport?.offsetTop || 0,
+  }))
   const [pendingSellerDraft, setPendingSellerDraft] = useState(null)
   const [adminUnreadCount, setAdminUnreadCount] = useState(0)
   const [adminBriefingSummary, setAdminBriefingSummary] = useState(null)
@@ -304,6 +335,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const assistantSpeechTextRef = useRef('')
   const recognitionErrorRef = useRef(false)
   const rateLimitedUntilRef = useRef(0)
+  const chatLongPressTimerRef = useRef(null)
+  const suppressHistoryClickRef = useRef(false)
   const openRef = useRef(open)
   const seenAdminRequestIdsRef = useRef(new Set())
   const seenAdminOrderIdsRef = useRef(new Set())
@@ -315,6 +348,30 @@ const AlphaMatxAgentPanel = ({ user }) => {
   useEffect(() => {
     liveVoiceRef.current = liveVoice
   }, [liveVoice, liveVoiceRef])
+
+  useEffect(() => {
+    const visualViewport = window.visualViewport
+    const updateViewportSize = () => {
+      const height = visualViewport?.height || window.innerHeight
+      const offsetTop = visualViewport?.offsetTop || 0
+      setViewportSize((current) => (
+        current.height === height && current.offsetTop === offsetTop
+          ? current
+          : { height, offsetTop }
+      ))
+    }
+
+    window.addEventListener('resize', updateViewportSize)
+    window.addEventListener('orientationchange', updateViewportSize)
+    visualViewport?.addEventListener('resize', updateViewportSize)
+    visualViewport?.addEventListener('scroll', updateViewportSize)
+    return () => {
+      window.removeEventListener('resize', updateViewportSize)
+      window.removeEventListener('orientationchange', updateViewportSize)
+      visualViewport?.removeEventListener('resize', updateViewportSize)
+      visualViewport?.removeEventListener('scroll', updateViewportSize)
+    }
+  }, [])
 
   const stopNativeSpeech = () => {
     speechRequestIdRef.current += 1
@@ -356,7 +413,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     return chatSessions.map((chat) => chat.id === selectedChatId
       ? {
         ...chat,
-        title: getChatTitle(safeMessages),
+        title: chat.isRenamed ? chat.title : getChatTitle(safeMessages),
         updatedAt: Number.isFinite(lastMessageTime) && lastMessageTime > 0
           ? lastMessageTime
           : chat.updatedAt,
@@ -408,6 +465,15 @@ const AlphaMatxAgentPanel = ({ user }) => {
     return () => { active = false }
   }, [open, isAdmin])
 
+  useEffect(() => {
+    if (!activeChatActionId) return undefined
+    const dismissChatActions = (event) => {
+      if (!event.target.closest?.('.alpha-agent-history-item')) setActiveChatActionId('')
+    }
+    document.addEventListener('pointerdown', dismissChatActions)
+    return () => document.removeEventListener('pointerdown', dismissChatActions)
+  }, [activeChatActionId])
+
   const resumeLiveVoice = () => {
     if (
       !liveVoiceRef.current
@@ -443,13 +509,10 @@ const AlphaMatxAgentPanel = ({ user }) => {
     const requestId = speechRequestIdRef.current
     const utterance = new SpeechSynthesisUtterance(replyText)
     utterance.lang = language
-    utterance.rate = 0.94
-    utterance.pitch = 1
-    const prefix = language.split('-')[0].toLowerCase()
-    const preferred = availableVoices.find((candidate) => candidate.name === adminVoice)
-    const voice = availableVoices.find((candidate) => candidate.lang.toLowerCase() === language.toLowerCase())
-      || (preferred?.lang.toLowerCase().startsWith(prefix) ? preferred : null)
-      || availableVoices.find((candidate) => candidate.lang.toLowerCase().startsWith(prefix))
+    utterance.rate = 0.96
+    utterance.pitch = 1.02
+    utterance.volume = 0.96
+    const voice = selectSpeechVoice(availableVoices, language, adminVoice)
     if (voice) utterance.voice = voice
     const finishUtterance = () => {
       if (requestId !== speechRequestIdRef.current) return
@@ -482,6 +545,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     window.clearTimeout(speechSilenceTimerRef.current)
     window.clearTimeout(speechRestartTimerRef.current)
     window.clearTimeout(userSpeechSilenceTimerRef.current)
+    window.clearTimeout(chatLongPressTimerRef.current)
     abortControllerRef.current?.abort()
     stopNativeSpeech()
     speechRecognitionRef.current?.stop()
@@ -1264,6 +1328,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const startNewChat = () => {
     if (busy) return
     setMenuOpen(false)
+    setActiveChatActionId('')
+    setRenamingChatId('')
     setMessage('')
     setError('')
     setVoiceMessage('')
@@ -1290,6 +1356,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
     setPendingSellerDraft(null)
     speechTranscriptRef.current = ''
     interimTranscriptRef.current = ''
+    setActiveChatActionId('')
+    setRenamingChatId('')
     setMenuOpen(false)
   }
 
@@ -1312,7 +1380,54 @@ const AlphaMatxAgentPanel = ({ user }) => {
       setError('')
       setPendingSellerDraft(null)
     }
+    setActiveChatActionId('')
+    setRenamingChatId('')
     setMenuOpen(false)
+  }
+
+  const beginChatRename = (chat) => {
+    setRenameChatTitle(chat.title)
+    setRenamingChatId(chat.id)
+    setActiveChatActionId('')
+  }
+
+  const saveChatRename = (chatId) => {
+    const title = renameChatTitle.trim()
+    if (!title) return
+    setChatSessions((current) => current.map((chat) => (
+      chat.id === chatId ? { ...chat, title, isRenamed: true } : chat
+    )))
+    setRenamingChatId('')
+    setRenameChatTitle('')
+  }
+
+  const handleChatTouchStart = (event, chatId) => {
+    if (event.touches?.length > 1) return
+    window.clearTimeout(chatLongPressTimerRef.current)
+    chatLongPressTimerRef.current = window.setTimeout(() => {
+      suppressHistoryClickRef.current = true
+      window.setTimeout(() => {
+        suppressHistoryClickRef.current = false
+      }, 400)
+      setActiveChatActionId(chatId)
+    }, 550)
+  }
+
+  const clearChatLongPress = () => {
+    window.clearTimeout(chatLongPressTimerRef.current)
+  }
+
+  const handleHistorySelect = (chatId) => {
+    if (suppressHistoryClickRef.current) {
+      suppressHistoryClickRef.current = false
+      return
+    }
+    switchChat(chatId)
+  }
+
+  const handleHistoryContextMenu = (event, chatId) => {
+    event.preventDefault()
+    setActiveChatActionId(chatId)
   }
 
   const getBriefing = async () => {
@@ -1352,7 +1467,13 @@ const AlphaMatxAgentPanel = ({ user }) => {
   }
 
   return (
-    <div className={`alpha-agent${open ? ' is-open' : ''}${isAdmin ? ' is-admin' : ''}`}>
+    <div
+      className={`alpha-agent${open ? ' is-open' : ''}${isAdmin ? ' is-admin' : ''}`}
+      style={{
+        '--alpha-agent-viewport-height': viewportSize.height ? `${viewportSize.height}px` : '100dvh',
+        '--alpha-agent-viewport-offset-top': `${viewportSize.offsetTop}px`,
+      }}
+    >
       {open && (
         <section className="alpha-agent-panel" aria-label="Alpha_MATX assistant">
           <header className="alpha-agent-header">
@@ -1379,27 +1500,79 @@ const AlphaMatxAgentPanel = ({ user }) => {
                       .filter((chat) => chat.messages.some((entry) => entry.role === 'user'))
                       .sort((first, second) => second.updatedAt - first.updatedAt)
                       .map((chat) => (
-                        <div className={`alpha-agent-history-item${chat.id === selectedChatId ? ' is-selected' : ''}`} key={chat.id}>
-                          <button
-                            type="button"
-                            className="alpha-agent-history-select"
-                            disabled={busy}
-                            onClick={() => switchChat(chat.id)}
-                            aria-current={chat.id === selectedChatId ? 'true' : undefined}
-                          >
-                            <span>{chat.title}</span>
-                            <small>{chat.updatedAt ? new Date(chat.updatedAt).toLocaleDateString() : 'Saved chat'}</small>
-                          </button>
-                          <button
-                            type="button"
-                            className="alpha-agent-history-delete"
-                            disabled={busy}
-                            onClick={() => deleteChat(chat.id)}
-                            aria-label={`Delete chat: ${chat.title}`}
-                            title="Delete chat"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                        <div
+                          className={`alpha-agent-history-item${chat.id === selectedChatId ? ' is-selected' : ''}`}
+                          key={chat.id}
+                          onTouchStart={(event) => handleChatTouchStart(event, chat.id)}
+                          onTouchEnd={clearChatLongPress}
+                          onTouchMove={clearChatLongPress}
+                          onTouchCancel={clearChatLongPress}
+                          onContextMenu={(event) => handleHistoryContextMenu(event, chat.id)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') setActiveChatActionId('')
+                          }}
+                        >
+                          {renamingChatId === chat.id ? (
+                            <form
+                              className="alpha-agent-history-rename"
+                              onSubmit={(event) => {
+                                event.preventDefault()
+                                saveChatRename(chat.id)
+                              }}
+                            >
+                              <input
+                                autoFocus
+                                value={renameChatTitle}
+                                maxLength={60}
+                                aria-label="Chat name"
+                                onChange={(event) => setRenameChatTitle(event.target.value)}
+                              />
+                              <button type="submit" disabled={!renameChatTitle.trim()} aria-label="Save chat name">
+                                <Check size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRenamingChatId('')}
+                                aria-label="Cancel renaming"
+                              >
+                                <X size={14} />
+                              </button>
+                            </form>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="alpha-agent-history-select"
+                                disabled={busy}
+                                onClick={() => handleHistorySelect(chat.id)}
+                                aria-current={chat.id === selectedChatId ? 'true' : undefined}
+                              >
+                                <span>{chat.title}</span>
+                                <small>{chat.updatedAt ? new Date(chat.updatedAt).toLocaleDateString() : 'Saved chat'}</small>
+                              </button>
+                              <button
+                                type="button"
+                                className="alpha-agent-history-options"
+                                disabled={busy}
+                                onClick={() => setActiveChatActionId((current) => current === chat.id ? '' : chat.id)}
+                                aria-label={`Chat actions: ${chat.title}`}
+                                aria-haspopup="menu"
+                                aria-expanded={activeChatActionId === chat.id}
+                              >
+                                <Ellipsis size={15} />
+                              </button>
+                              {activeChatActionId === chat.id && (
+                                <div className="alpha-agent-history-actions" role="menu" aria-label={`Actions for ${chat.title}`}>
+                                  <button type="button" role="menuitem" onClick={() => beginChatRename(chat)}>
+                                    <Pencil size={13} /> Rename
+                                  </button>
+                                  <button type="button" role="menuitem" onClick={() => deleteChat(chat.id)}>
+                                    <Trash2 size={13} /> Delete
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )}
                         </div>
                       ))}
                     {!persistedChatSessions.some((chat) => chat.messages.some((entry) => entry.role === 'user')) && (
@@ -1421,7 +1594,8 @@ const AlphaMatxAgentPanel = ({ user }) => {
                       setAdminVoice(event.target.value)
                       localStorage.setItem('alpha-matx-admin-voice', event.target.value)
                     }}>
-                      {!availableVoices.some(({ name }) => name === adminVoice) && <option value={adminVoice}>{adminVoice}</option>}
+                      <option value="">Natural voice (auto)</option>
+                      {adminVoice && !availableVoices.some(({ name }) => name === adminVoice) && <option value={adminVoice}>{adminVoice}</option>}
                       {availableVoices.map((voice) => <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voice.name} · {voice.lang}</option>)}
                     </select>
                   </label>
