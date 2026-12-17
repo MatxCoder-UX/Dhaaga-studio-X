@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   generateSpeechResponse,
+  GEMINI_TTS_FALLBACK_MODEL,
   GEMINI_TTS_MODEL,
 } from '../services/geminiTtsService.js';
 
@@ -46,6 +47,55 @@ test('Gemini TTS rejects unsupported voices and missing audio', async () => {
   );
 });
 
+test('Gemini TTS retries transient failures with the full Gemini 3.8 TTS model', async () => {
+  const requests = [];
+  const client = {
+    interactions: {
+      async create(request) {
+        requests.push(request);
+        if (request.model === GEMINI_TTS_MODEL) {
+          const error = new Error('Model overloaded.');
+          error.status = 503;
+          throw error;
+        }
+        return { output_audio: { data: 'BAUG', mime_type: 'audio/wav' } };
+      },
+    },
+  };
+
+  const audio = await generateSpeechResponse({
+    text: 'Salam, kya haal hai?',
+    voice: 'Aoede',
+    language: 'ur-PK',
+    client,
+  });
+
+  assert.deepEqual(requests.map(({ model }) => model), [
+    GEMINI_TTS_MODEL,
+    GEMINI_TTS_FALLBACK_MODEL,
+  ]);
+  assert.match(requests[1].input[0].content[0].annotations[0].style, /Roman Urdu/);
+  assert.deepEqual(audio, { data: 'BAUG', mimeType: 'audio/wav' });
+});
+
+test('Gemini TTS does not fall back for non-retryable errors', async () => {
+  let requestCount = 0;
+  const client = {
+    interactions: {
+      async create() {
+        requestCount += 1;
+        throw new TypeError('Invalid request.');
+      },
+    },
+  };
+
+  await assert.rejects(
+    generateSpeechResponse({ text: 'Hello.', voice: 'Aoede', language: 'en-US', client }),
+    /Invalid request/,
+  );
+  assert.equal(requestCount, 1);
+});
+
 test('Gemini TTS aborts and reports timed-out requests', async () => {
   let aborted = false;
   const client = {
@@ -67,6 +117,7 @@ test('Gemini TTS aborts and reports timed-out requests', async () => {
       voice: 'Aoede',
       language: 'en-US',
       timeoutMs: 10,
+      fallbackTimeoutMs: 10,
       client,
     }),
     /timed out/,
