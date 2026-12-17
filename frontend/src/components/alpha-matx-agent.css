@@ -960,29 +960,6 @@
   text-align: center;
 }
 
-.alpha-agent.is-admin.is-open {
-  position: fixed;
-  top: var(--alpha-agent-viewport-offset-top, 0px);
-  right: max(20px, env(safe-area-inset-right));
-  bottom: auto;
-  left: auto;
-  width: auto;
-  height: var(--alpha-agent-viewport-height, 100dvh);
-  background: transparent;
-  backdrop-filter: none;
-}
-
-.alpha-agent.is-admin.is-open .alpha-agent-panel {
-  position: absolute;
-  inset: auto 0 76px auto;
-  width: min(390px, calc(100vw - 28px));
-  height: min(620px, calc(var(--alpha-agent-viewport-height, 100dvh) - 112px));
-  min-height: min(320px, calc(var(--alpha-agent-viewport-height, 100dvh) - 112px));
-  margin: 0;
-  border: 1px solid #e6e2d9;
-  border-radius: 28px;
-}
-
 .alpha-agent-seller-draft {
   display: grid;
   gap: 9px;
@@ -1106,17 +1083,6 @@
     height: min(68dvh, calc(100dvh - 96px));
     min-height: min(310px, calc(100dvh - 96px));
     margin-bottom: 8px;
-  }
-
-  .alpha-agent.is-admin.is-open {
-    right: 12px;
-  }
-
-  .alpha-agent.is-admin.is-open .alpha-agent-panel {
-    inset: auto 0 12px auto;
-    width: min(390px, calc(100vw - 24px));
-    height: min(620px, calc(var(--alpha-agent-viewport-height, 100dvh) - 24px));
-    min-height: min(280px, calc(var(--alpha-agent-viewport-height, 100dvh) - 24px));
   }
 
   .alpha-agent-launcher {
