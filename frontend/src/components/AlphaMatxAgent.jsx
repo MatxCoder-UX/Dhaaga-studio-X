@@ -265,10 +265,16 @@ const conciseRomanUrduReply = (text) => {
 
 const AlphaMatxAgent = () => {
   const { user } = useAuth()
-  return <AlphaMatxAgentPanel key={`${user?._id || 'guest'}-${user?.role || ''}-${user?.accountType || ''}`} user={user} />
+  const [open, setOpen] = useState(false)
+  return <AlphaMatxAgentPanel
+    key={`${user?._id || 'guest'}-${user?.role || ''}-${user?.accountType || ''}`}
+    user={user}
+    open={open}
+    setOpen={setOpen}
+  />
 }
 
-const AlphaMatxAgentPanel = ({ user }) => {
+const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const { addToCart } = useCart()
   const navigate = useNavigate()
   const location = useLocation()
@@ -280,7 +286,6 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const [selectedChatId, setSelectedChatId] = useState(() => (
     chatSessions.slice().sort((first, second) => second.updatedAt - first.updatedAt)[0]?.id
   ))
-  const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [messages, setMessages] = useState(() => (
     chatSessions.find((chat) => chat.id === selectedChatId)?.messages || []
