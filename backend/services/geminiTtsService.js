@@ -4,7 +4,7 @@ export const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 export const GEMINI_TTS_FALLBACK_MODEL = 'gemini-3.8-flash-tts';
 export const GEMINI_TTS_VOICES = ['Aoede', 'Charon', 'Fenrir', 'Kore', 'Puck'];
 const SPEECH_TIMEOUT_MS = 8_000;
-const SPEECH_FALLBACK_TIMEOUT_MS = 22_000;
+const SPEECH_FALLBACK_TIMEOUT_MS = 45_000;
 
 export class GeminiTtsConfigurationError extends Error {
   constructor() {
