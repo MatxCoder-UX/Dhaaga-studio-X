@@ -340,6 +340,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const chatLongPressTimerRef = useRef(null)
   const suppressHistoryClickRef = useRef(false)
   const closeAssistantRef = useRef(null)
+  const launcherToggleEventTimeRef = useRef(-1)
   const openRef = useRef(open)
   const seenAdminRequestIdsRef = useRef(new Set())
   const seenAdminOrderIdsRef = useRef(new Set())
@@ -1325,6 +1326,9 @@ const AlphaMatxAgentPanel = ({ user }) => {
   }
 
   const toggleAssistant = (event) => {
+    launcherToggleEventTimeRef.current = event?.nativeEvent?.timeStamp
+      ?? event?.timeStamp
+      ?? -1
     if (openRef.current) {
       closeAssistant()
       return
@@ -1343,9 +1347,12 @@ const AlphaMatxAgentPanel = ({ user }) => {
 
     const handleDocumentClick = (event) => {
       const target = event.target
+      const eventPath = event.composedPath?.() || []
       if (
-        panelRef.current?.contains(target)
+        event.timeStamp === launcherToggleEventTimeRef.current
+        || panelRef.current?.contains(target)
         || launcherRef.current?.contains(target)
+        || eventPath.includes(launcherRef.current)
       ) return
       closeAssistantRef.current?.()
     }
