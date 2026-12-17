@@ -148,43 +148,6 @@
   background: #f0efe9;
 }
 
-.alpha-agent-toolbar {
-  display: flex;
-  min-height: 42px;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 7px;
-  padding: 7px 12px;
-  border-bottom: 1px solid #f0eee8;
-}
-
-.alpha-agent-toolbar > p {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: #637367;
-  font-size: 11px;
-}
-
-.alpha-agent-toolbar label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10px;
-}
-
-.alpha-agent-toolbar select {
-  max-width: 90px;
-  border: 1px solid #e7e4dc;
-  border-radius: 999px;
-  background: #fff;
-  color: #34443a;
-  font: inherit;
-  font-size: 10px;
-  padding: 5px;
-}
-
 .alpha-voice-toggle,
 .alpha-briefing-button {
   display: inline-flex;
@@ -447,7 +410,7 @@
 
 .alpha-agent-compose {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px 40px 40px;
+  grid-template-columns: minmax(0, 1fr) 40px 40px;
   gap: 7px;
   padding: 10px 12px 7px;
   border-top: 1px solid #eeece5;
@@ -514,6 +477,102 @@
   background: #315945;
   color: #fff;
   animation: alpha-agent-mic-pulse 950ms ease-in-out infinite;
+}
+
+.alpha-agent-live-stage {
+  position: absolute;
+  z-index: 6;
+  inset: 58px 10px 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 22px;
+  background: rgb(255 254 250 / 94%);
+  backdrop-filter: blur(14px);
+  text-align: center;
+}
+
+.alpha-agent-live-stage strong {
+  font-size: 14px;
+}
+
+.alpha-agent-live-stage small {
+  max-width: 82%;
+  min-height: 18px;
+  color: #748078;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.alpha-agent-live-stage button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #dfdfd6;
+  border-radius: 999px;
+  background: #fff;
+  color: #9d4339;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 8px 12px;
+}
+
+.alpha-agent-gemini-orb {
+  position: relative;
+  width: 138px;
+  height: 138px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 28%, rgb(255 255 255 / 88%) 0 8%, transparent 9%),
+    conic-gradient(from 210deg, #79a58e, #c7b978, #6e8daf, #9a87bd, #79a58e);
+  box-shadow:
+    0 0 26px rgb(111 151 129 / 42%),
+    0 0 70px rgb(119 140 174 / 24%);
+  animation: alpha-agent-orb-breathe 2.2s ease-in-out infinite;
+}
+
+.alpha-agent-gemini-orb::before,
+.alpha-agent-gemini-orb::after {
+  position: absolute;
+  inset: 14px;
+  border: 1px solid rgb(255 255 255 / 58%);
+  border-radius: 44% 56% 50% 50%;
+  content: '';
+  animation: alpha-agent-orb-spin 5s linear infinite;
+}
+
+.alpha-agent-gemini-orb::after {
+  inset: 24px;
+  border-color: rgb(255 255 255 / 38%);
+  animation-direction: reverse;
+  animation-duration: 3.4s;
+}
+
+.alpha-agent-gemini-core {
+  position: absolute;
+  inset: 48px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 82%);
+  box-shadow: 0 0 18px rgb(255 255 255 / 86%);
+}
+
+.alpha-agent-gemini-orb.is-listening {
+  box-shadow: 0 0 34px rgb(95 168 116 / 58%), 0 0 82px rgb(119 140 174 / 28%);
+  animation-duration: 1.25s;
+}
+
+.alpha-agent-gemini-orb.is-thinking {
+  filter: saturate(.7) hue-rotate(20deg);
+  animation-duration: .9s;
+}
+
+.alpha-agent-gemini-orb.is-speaking {
+  box-shadow: 0 0 38px rgb(193 166 89 / 62%), 0 0 86px rgb(119 140 174 / 30%);
+  animation-duration: .72s;
 }
 
 .alpha-agent-pending-list {
@@ -745,148 +804,6 @@
   text-align: center;
 }
 
-.alpha-agent-live-dock {
-  position: fixed;
-  z-index: 124;
-  right: 50%;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  display: grid;
-  width: min(720px, calc(100vw - 24px));
-  min-height: 78px;
-  grid-template-columns: 58px minmax(150px, 1fr) 110px 112px;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid rgb(227 231 222);
-  border-radius: 24px;
-  background: rgb(255 254 250 / 96%);
-  box-shadow: 0 16px 50px rgb(18 38 28 / 24%);
-  padding: 9px 10px;
-  transform: translateX(50%);
-  backdrop-filter: blur(16px);
-}
-
-.alpha-agent-live-orb {
-  position: relative;
-  display: grid;
-  width: 58px;
-  height: 58px;
-  place-items: center;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #e6f3e5 0, #90b49b 34%, #315945 72%);
-  box-shadow: 0 0 28px rgb(71 132 94 / 28%);
-  transition: transform 180ms ease, box-shadow 180ms ease;
-}
-
-.alpha-agent-live-orb > span {
-  width: 18px;
-  height: 18px;
-  border: 2px solid rgb(255 255 255 / 82%);
-  border-radius: 50%;
-  box-shadow: 0 0 14px rgb(255 255 255 / 70%);
-}
-
-.alpha-agent-live-orb.is-listening,
-.alpha-agent-live-orb.is-speaking,
-.alpha-agent-live-orb.is-thinking {
-  animation: alpha-agent-orb-breathe 1.2s ease-in-out infinite;
-}
-
-.alpha-agent-live-orb.is-listening {
-  background: radial-gradient(circle at 35% 30%, #e3f6e8 0, #69a87b 38%, #2f6547 72%);
-  box-shadow: 0 0 34px rgb(75 154 100 / 48%);
-}
-
-.alpha-agent-live-orb.is-speaking {
-  background: radial-gradient(circle at 35% 30%, #fff5cf 0, #b6a45f 38%, #53613e 72%);
-  box-shadow: 0 0 34px rgb(185 164 87 / 48%);
-}
-
-.alpha-agent-live-orb.is-thinking {
-  background: radial-gradient(circle at 35% 30%, #e4eaf9 0, #7d91bd 38%, #40516e 72%);
-  box-shadow: 0 0 34px rgb(91 115 166 / 48%);
-}
-
-.alpha-agent-live-copy {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.alpha-agent-live-heading {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.alpha-agent-live-heading strong {
-  font-size: 12px;
-}
-
-.alpha-agent-live-copy small {
-  max-width: 100%;
-  overflow: hidden;
-  color: #758075;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.alpha-agent-live-status {
-  border-radius: 999px;
-  background: #edf1ea;
-  color: #677568;
-  font-size: 9px;
-  font-weight: 700;
-  padding: 3px 6px;
-  text-transform: uppercase;
-}
-
-.alpha-agent-live-status.is-listening { background: #e1f2e5; color: #35704a; }
-.alpha-agent-live-status.is-speaking { background: #f4edcf; color: #75611e; }
-.alpha-agent-live-status.is-thinking { background: #e7ecf7; color: #4d6088; }
-
-.alpha-agent-live-language {
-  min-width: 0;
-  border: 1px solid #e2e4dc;
-  border-radius: 999px;
-  background: #fff;
-  color: #34443a;
-  font: inherit;
-  font-size: 10px;
-  padding: 9px 8px;
-}
-
-.alpha-agent-live-toggle {
-  display: inline-flex;
-  min-height: 42px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 0;
-  border-radius: 999px;
-  background: #315945;
-  color: #fff;
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.alpha-agent-live-toggle.is-live {
-  background: #a94a40;
-}
-
-.alpha-agent.is-open .alpha-agent-panel,
-.alpha-agent.is-admin.is-open .alpha-agent-panel {
-  bottom: 102px;
-  height: calc(100dvh - 116px);
-  max-height: 760px;
-}
-
-.alpha-agent.is-open .alpha-agent-panel {
-  inset: 0 0 102px;
-}
-
 .alpha-agent-messages {
   padding-bottom: 28px;
 }
@@ -894,6 +811,10 @@
 @keyframes alpha-agent-orb-breathe {
   0%, 100% { transform: scale(.96); }
   50% { transform: scale(1.06); }
+}
+
+@keyframes alpha-agent-orb-spin {
+  to { transform: rotate(360deg); }
 }
 
 @media (max-width: 540px) {
@@ -922,11 +843,6 @@
     min-height: 280px;
   }
 
-  .alpha-agent-toolbar {
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-
   .alpha-agent-launcher {
     width: 58px;
     height: 58px;
@@ -940,7 +856,7 @@
   .alpha-agent-pending-item button { grid-column: 2; justify-self: start; }
 
   .alpha-agent-compose {
-    grid-template-columns: minmax(0, 1fr) 36px 36px 36px;
+    grid-template-columns: minmax(0, 1fr) 36px 36px;
     gap: 5px;
     padding: 8px 8px 6px;
   }
@@ -956,44 +872,6 @@
     padding-inline: 10px;
   }
 
-  .alpha-agent-live-dock {
-    width: calc(100vw - 16px);
-    min-height: 68px;
-    grid-template-columns: 48px minmax(100px, 1fr) 96px;
-    gap: 7px;
-    border-radius: 20px;
-    bottom: max(8px, env(safe-area-inset-bottom));
-  }
-
-  .alpha-agent-live-orb {
-    width: 48px;
-    height: 48px;
-  }
-
-  .alpha-agent-live-language {
-    grid-column: 2;
-    width: 100%;
-  }
-
-  .alpha-agent-live-toggle {
-    grid-column: 3;
-    grid-row: 1 / span 2;
-    min-height: 48px;
-  }
-
-  .alpha-agent-live-copy {
-    grid-column: 2;
-  }
-
-  .alpha-agent.is-open .alpha-agent-panel,
-  .alpha-agent.is-admin.is-open .alpha-agent-panel {
-    bottom: 88px;
-    height: calc(100dvh - 96px);
-  }
-
-  .alpha-agent.is-open .alpha-agent-panel {
-    inset: 0 0 88px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
