@@ -100,7 +100,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 16px;
+  min-height: 60px;
+  padding: 10px 14px;
   border-bottom: 1px solid #eeece5;
 }
 
@@ -116,7 +117,7 @@
   color: #315945;
 }
 
-.alpha-agent-header > div {
+.alpha-agent-header > div:first-of-type {
   display: grid;
   gap: 3px;
 }
@@ -148,28 +149,94 @@
   background: #f0efe9;
 }
 
-.alpha-voice-toggle,
-.alpha-briefing-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid #e9e6de;
-  border-radius: 999px;
+.alpha-agent-header-actions {
+  position: relative;
+  margin-left: auto;
+}
+
+.alpha-agent-menu-button,
+.alpha-agent-close {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #46564b;
+  cursor: pointer;
+}
+
+.alpha-agent-menu-button:hover,
+.alpha-agent-menu-button[aria-expanded="true"] {
+  background: #f0efe9;
+}
+
+.alpha-agent-header .alpha-agent-close {
+  margin-left: 0;
+}
+
+.alpha-agent-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 10px);
+  right: 0;
+  display: grid;
+  width: min(260px, calc(100vw - 32px));
+  gap: 5px;
+  border: 1px solid #e8e7df;
+  border-radius: 18px;
+  background: #fffefa;
+  box-shadow: 0 16px 40px rgb(24 39 31 / 18%);
+  padding: 9px;
+}
+
+.alpha-agent-menu label {
+  display: grid;
+  gap: 5px;
+  padding: 5px;
+}
+
+.alpha-agent-menu label span {
+  color: #718075;
+  font-size: 10px;
+}
+
+.alpha-agent-menu select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #e7e4dc;
+  border-radius: 10px;
   background: #fff;
-  color: #526357;
+  color: #34443a;
+  font: inherit;
+  font-size: 11px;
+  padding: 8px;
+}
+
+.alpha-agent-menu > button {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #34443a;
   cursor: pointer;
   font: inherit;
-  font-size: 10px;
-  padding: 6px 7px;
+  font-size: 11px;
+  padding: 8px;
+  text-align: left;
 }
 
-.alpha-voice-toggle.selected {
-  color: #245343;
+.alpha-agent-menu > button:hover {
+  background: #f2f5ef;
 }
 
-.alpha-briefing-button:disabled {
+.alpha-agent-menu > button:disabled {
   cursor: wait;
-  opacity: .6;
+  opacity: .5;
 }
 
 .alpha-agent-messages {
@@ -377,30 +444,6 @@
   font-size: 11px;
 }
 
-.alpha-agent-mic {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: #edf4ed;
-  color: #385e49;
-  cursor: pointer;
-  transition: transform 160ms ease, background-color 160ms ease;
-}
-
-.alpha-agent-mic:hover {
-  transform: scale(1.06);
-  background: #dcebe0;
-}
-
-.alpha-agent-mic.is-listening {
-  background: #b9473d;
-  color: #fff;
-  animation: alpha-agent-mic-pulse 950ms ease-in-out infinite;
-}
-
 .alpha-agent-voice-status {
   margin: 0;
   padding: 0 14px 5px;
@@ -448,12 +491,6 @@
   opacity: .45;
 }
 
-.alpha-agent-compose .alpha-agent-mic {
-  padding: 0;
-  background: #edf4ed;
-  color: #385e49;
-}
-
 .alpha-agent-compose .alpha-agent-live {
   display: grid;
   width: 40px;
@@ -480,17 +517,16 @@
 }
 
 .alpha-agent-live-stage {
-  position: absolute;
-  z-index: 6;
-  inset: 58px 10px 76px;
+  position: relative;
   display: flex;
+  flex: 0 0 auto;
+  min-height: 180px;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 10px;
-  border-radius: 22px;
-  background: rgb(255 254 250 / 94%);
-  backdrop-filter: blur(14px);
+  gap: 7px;
+  border-top: 1px solid #eeece5;
+  background: #fffefa;
   text-align: center;
 }
 
@@ -507,24 +543,26 @@
 }
 
 .alpha-agent-live-stage button {
-  display: inline-flex;
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  display: grid;
+  width: 32px;
+  height: 32px;
   align-items: center;
-  gap: 6px;
+  justify-items: center;
   border: 1px solid #dfdfd6;
   border-radius: 999px;
   background: #fff;
   color: #9d4339;
   cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 8px 12px;
+  padding: 0;
 }
 
 .alpha-agent-gemini-orb {
   position: relative;
-  width: 138px;
-  height: 138px;
+  width: 88px;
+  height: 88px;
   border-radius: 50%;
   background:
     radial-gradient(circle at 34% 28%, rgb(255 255 255 / 88%) 0 8%, transparent 9%),
@@ -554,7 +592,7 @@
 
 .alpha-agent-gemini-core {
   position: absolute;
-  inset: 48px;
+  inset: 31px;
   border-radius: 50%;
   background: rgb(255 255 255 / 82%);
   box-shadow: 0 0 18px rgb(255 255 255 / 86%);
@@ -861,7 +899,6 @@
     padding: 8px 8px 6px;
   }
 
-  .alpha-agent-compose .alpha-agent-mic,
   .alpha-agent-compose .alpha-agent-live,
   .alpha-agent-compose > button[type="submit"] {
     width: 36px;
@@ -878,7 +915,6 @@
   .alpha-agent-launcher,
   .alpha-agent-launcher::before,
   .alpha-agent-panel,
-  .alpha-agent-mic.is-listening,
   .alpha-agent-compose .alpha-agent-live.is-live,
   .alpha-agent-thinking span {
     animation: none;
