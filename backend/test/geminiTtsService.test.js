@@ -47,7 +47,7 @@ test('Gemini TTS rejects unsupported voices and missing audio', async () => {
   );
 });
 
-test('Gemini TTS retries transient failures with the full Gemini 3.8 TTS model', async () => {
+test('Gemini TTS falls back to the available Gemini 2.5 TTS endpoint', async () => {
   const requests = [];
   const client = {
     interactions: {
@@ -58,7 +58,18 @@ test('Gemini TTS retries transient failures with the full Gemini 3.8 TTS model',
           error.status = 503;
           throw error;
         }
-        return { output_audio: { data: 'BAUG', mime_type: 'audio/wav' } };
+      },
+    },
+    models: {
+      async generateContent(request, options) {
+        requests.push({ ...request, signal: options.signal });
+        return {
+          candidates: [{
+            content: {
+              parts: [{ inlineData: { data: 'BAUG', mimeType: 'audio/L16;codec=pcm;rate=24000' } }],
+            },
+          }],
+        };
       },
     },
   };
@@ -74,8 +85,11 @@ test('Gemini TTS retries transient failures with the full Gemini 3.8 TTS model',
     GEMINI_TTS_MODEL,
     GEMINI_TTS_FALLBACK_MODEL,
   ]);
-  assert.match(requests[1].input[0].content[0].annotations[0].style, /Roman Urdu/);
-  assert.deepEqual(audio, { data: 'BAUG', mimeType: 'audio/wav' });
+  assert.equal(requests[1].config.speechConfig.languageCode, 'ur-PK');
+  assert.equal(requests[1].config.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
+  assert.ok(requests[1].signal instanceof AbortSignal);
+  assert.equal(audio.data, 'BAUG');
+  assert.match(audio.mimeType, /^audio\/L16/);
 });
 
 test('Gemini TTS does not fall back for non-retryable errors', async () => {
@@ -101,6 +115,16 @@ test('Gemini TTS aborts and reports timed-out requests', async () => {
   const client = {
     interactions: {
       create(_request, { signal }) {
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('Request aborted.'));
+          }, { once: true });
+        });
+      },
+    },
+    models: {
+      generateContent(_request, { signal }) {
         return new Promise((_resolve, reject) => {
           signal.addEventListener('abort', () => {
             aborted = true;
