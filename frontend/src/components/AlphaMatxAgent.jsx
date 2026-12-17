@@ -212,6 +212,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
   const speechRecognitionRef = useRef(null)
   const speechSilenceTimerRef = useRef(null)
   const speechTranscriptRef = useRef('')
+  const interimTranscriptRef = useRef('')
   const finalizedSpeechResultIndexesRef = useRef(new Set())
   const speechRestartTimerRef = useRef(null)
   const abortControllerRef = useRef(null)
@@ -832,6 +833,23 @@ const AlphaMatxAgentPanel = ({ user }) => {
     }
   }
 
+  const scheduleSpeechTurn = () => {
+    window.clearTimeout(speechSilenceTimerRef.current)
+    speechSilenceTimerRef.current = window.setTimeout(() => {
+      const completeTranscript = mergeSpeechTranscript(
+        speechTranscriptRef.current,
+        interimTranscriptRef.current,
+      )
+      speechTranscriptRef.current = ''
+      interimTranscriptRef.current = ''
+      speechSilenceTimerRef.current = null
+      if (!completeTranscript || conversationBusyRef.current) return
+      setVoiceMessage('Heard you. Thinking…')
+      setLiveAgentStatus('thinking')
+      sendMessageRef.current?.(null, completeTranscript)
+    }, 1000)
+  }
+
   const startListening = (forceLive = false) => {
     if (listening && !forceLive) {
       liveVoiceRef.current = false
@@ -895,28 +913,28 @@ const AlphaMatxAgentPanel = ({ user }) => {
       if (transcript) {
         const now = Date.now()
         const normalizedTranscript = normalizeTranscript(transcript)
+        if (!normalizedTranscript) return
         if (
           lastFinalTranscriptRef.current.text.toLowerCase() === normalizedTranscript.toLowerCase()
           && now - lastFinalTranscriptRef.current.time < 2500
         ) return
         lastFinalTranscriptRef.current = { text: normalizedTranscript, time: now }
         speechTranscriptRef.current = mergeSpeechTranscript(speechTranscriptRef.current, transcript)
-        setMessage(speechTranscriptRef.current)
-        setVoiceMessage('Listening…')
+      }
+      const interimTranscript = normalizeTranscript(interimParts.join(' '))
+      if (interimTranscript) {
+        interimTranscriptRef.current = interimTranscript
+      } else if (transcript) {
+        interimTranscriptRef.current = ''
+      }
+      const currentTurn = mergeSpeechTranscript(speechTranscriptRef.current, interimTranscriptRef.current)
+      if (currentTurn) {
+        setMessage(currentTurn)
+        setVoiceMessage(interimTranscript
+          ? `Listening: ${interimTranscript.slice(0, 100)}`
+          : 'Listening…')
         setLiveAgentStatus('listening')
-        window.clearTimeout(speechSilenceTimerRef.current)
-        speechSilenceTimerRef.current = window.setTimeout(() => {
-          const completeTranscript = speechTranscriptRef.current.trim()
-          speechTranscriptRef.current = ''
-          speechSilenceTimerRef.current = null
-          if (!completeTranscript) return
-          setVoiceMessage('Heard you. Thinking…')
-          setLiveAgentStatus('thinking')
-          // Keep recognition running for continuous and full-duplex live conversation.
-          sendMessageRef.current?.(null, completeTranscript)
-        }, liveVoiceRef.current ? 650 : 1000)
-      } else if (interimParts.length) {
-        setVoiceMessage(`Listening: ${interimParts.join(' ').slice(0, 100)}`)
+        scheduleSpeechTurn()
       }
     }
     recognitionErrorRef.current = false
@@ -989,11 +1007,18 @@ const AlphaMatxAgentPanel = ({ user }) => {
       liveVoiceRef.current = false
       setLiveVoice(false)
       setLiveAgentStatus('idle')
+      window.clearTimeout(speechSilenceTimerRef.current)
+      speechSilenceTimerRef.current = null
+      speechTranscriptRef.current = ''
+      interimTranscriptRef.current = ''
       window.clearTimeout(speechRestartTimerRef.current)
       speechRecognitionRef.current?.stop()
       setVoiceMessage('Live voice paused.')
       return
     }
+    speechTranscriptRef.current = ''
+    interimTranscriptRef.current = ''
+    finalizedSpeechResultIndexesRef.current = new Set()
     liveVoiceRef.current = true
     setLiveVoice(true)
     setVoiceEnabled(true)
@@ -1013,6 +1038,7 @@ const AlphaMatxAgentPanel = ({ user }) => {
     window.clearTimeout(speechRestartTimerRef.current)
     speechSilenceTimerRef.current = null
     speechTranscriptRef.current = ''
+    interimTranscriptRef.current = ''
     abortControllerRef.current?.abort()
     stopNativeSpeech()
     speechRecognitionRef.current?.stop()
