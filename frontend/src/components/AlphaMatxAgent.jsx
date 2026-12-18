@@ -301,6 +301,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const speechStartPendingRef = useRef(false)
   const assistantSpeechTextRef = useRef('')
   const recognitionErrorRef = useRef(false)
+  const recognitionNetworkFailureCountRef = useRef(0)
   const rateLimitedUntilRef = useRef(0)
   const voiceEnabledRef = useRef(voiceEnabled)
   const chatLongPressTimerRef = useRef(null)
@@ -1178,9 +1179,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     recognition.onspeechstart = () => {
       if (!liveVoiceRef.current) return
       speechStartPendingRef.current = true
-      if (speechActiveRef.current || speechQueueActiveRef.current || conversationBusyRef.current) {
-        interruptForBargeIn()
-      }
       markUserSpeechActivity(true, 900)
     }
     recognition.onspeechend = () => {
@@ -1205,6 +1203,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       const transcript = finalParts.join(' ').trim()
       const interimTranscript = normalizeTranscript(interimParts.join(' '))
       const candidateTranscript = normalizeTranscript([transcript, interimTranscript].filter(Boolean).join(' '))
+      if (candidateTranscript) recognitionNetworkFailureCountRef.current = 0
       if (conversationBusyRef.current && !speechActiveRef.current) {
         if (!liveVoiceRef.current || !candidateTranscript) {
           speechStartPendingRef.current = false
@@ -1264,7 +1263,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
     recognitionErrorRef.current = false
     recognition.onerror = (event) => {
-      if (liveVoiceRef.current && (event.error === 'no-speech' || event.error === 'network' || event.error === 'aborted')) {
+      if (liveVoiceRef.current && (event.error === 'no-speech' || event.error === 'aborted')) {
         recognitionErrorRef.current = false
         setListening(true)
         setLiveAgentStatus(speechActiveRef.current
@@ -1273,6 +1272,23 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
         setVoiceMessage(speechActiveRef.current
           ? 'Speaking…'
           : conversationBusyRef.current || turnLockRef.current ? 'Thinking…' : 'Listening…')
+        return
+      }
+      if (liveVoiceRef.current && event.error === 'network') {
+        recognitionNetworkFailureCountRef.current += 1
+        if (recognitionNetworkFailureCountRef.current < 3) {
+          recognitionErrorRef.current = false
+          setListening(true)
+          setLiveAgentStatus(speechActiveRef.current
+            ? 'speaking'
+            : conversationBusyRef.current || turnLockRef.current ? 'thinking' : 'listening')
+          setVoiceMessage('Voice recognition connection dropped. Reconnecting…')
+          return
+        }
+        recognitionErrorRef.current = true
+        setListening(false)
+        setLiveAgentStatus('idle')
+        setVoiceMessage('Voice recognition could not connect after several tries. Check your internet connection and microphone permission, then restart live voice.')
         return
       }
       const errorMessages = {
@@ -1308,9 +1324,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
           ? 'speaking'
           : conversationBusyRef.current ? 'thinking' : turnLockRef.current ? 'thinking' : 'listening')
         window.clearTimeout(speechRestartTimerRef.current)
+        const retryDelay = recognitionNetworkFailureCountRef.current
+          ? Math.min(150 * (2 ** recognitionNetworkFailureCountRef.current), 1200)
+          : 150
         speechRestartTimerRef.current = window.setTimeout(() => {
           if (liveVoiceRef.current) startListeningRef.current?.(true)
-        }, 150)
+        }, retryDelay)
         return
       }
       setListening(false)
@@ -1365,6 +1384,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     speechTranscriptRef.current = ''
     interimTranscriptRef.current = ''
     finalizedSpeechResultIndexesRef.current = new Set()
+    recognitionNetworkFailureCountRef.current = 0
     liveVoiceRef.current = true
     setLiveVoice(true)
     setVoiceEnabled(true)
