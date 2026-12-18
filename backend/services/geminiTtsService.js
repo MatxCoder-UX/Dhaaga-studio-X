@@ -2,9 +2,11 @@ import { GoogleGenAI } from '@google/genai';
 
 export const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 export const GEMINI_TTS_FALLBACK_MODEL = 'gemini-2.5-flash-preview-tts';
+export const GEMINI_TTS_SECONDARY_FALLBACK_MODEL = 'gemini-3.8-flash-tts';
 export const GEMINI_TTS_VOICES = ['Aoede', 'Charon', 'Fenrir', 'Kore', 'Puck'];
-const SPEECH_TIMEOUT_MS = 3_500;
+const SPEECH_TIMEOUT_MS = 8_000;
 const SPEECH_FALLBACK_TIMEOUT_MS = 25_000;
+const SPEECH_SECONDARY_FALLBACK_TIMEOUT_MS = 15_000;
 
 export class GeminiTtsConfigurationError extends Error {
   constructor() {
@@ -102,24 +104,30 @@ export const generateSpeechResponse = async ({
     httpOptions: { apiVersion: 'v1beta' },
   });
 
-  try {
-    return await requestSpeech({
-      client,
-      model: GEMINI_TTS_MODEL,
-      text,
-      voice,
-      language,
-      timeoutMs,
-    });
-  } catch (error) {
-    if (!isRetryableSpeechError(error)) throw error;
-    return requestSpeech({
-      client,
-      model: GEMINI_TTS_FALLBACK_MODEL,
-      text,
-      voice,
-      language,
-      timeoutMs: fallbackTimeoutMs,
-    });
+  const models = [
+    GEMINI_TTS_MODEL,
+    GEMINI_TTS_FALLBACK_MODEL,
+    GEMINI_TTS_SECONDARY_FALLBACK_MODEL,
+  ];
+  let lastError;
+  for (const [index, model] of models.entries()) {
+    try {
+      return await requestSpeech({
+        client,
+        model,
+        text,
+        voice,
+        language,
+        timeoutMs: index === 0
+          ? timeoutMs
+          : index === 1
+            ? fallbackTimeoutMs
+            : Math.min(fallbackTimeoutMs, SPEECH_SECONDARY_FALLBACK_TIMEOUT_MS),
+      });
+    } catch (error) {
+      lastError = error;
+      if (!isRetryableSpeechError(error) || index === models.length - 1) throw error;
+    }
   }
+  throw lastError;
 };

@@ -3,17 +3,13 @@ import test from 'node:test'
 import {
   extractSpeechChunks,
   isAssistantSpeechEcho,
+  hasMeaningfulSpeechActivity,
   isNonSpeechTranscript,
-  mergeSpeechTranscript,
   normalizeTranscript,
 } from './alphaMatxSpeech.js'
 
 test('speech transcript normalization removes repeated words', () => {
   assert.equal(normalizeTranscript('turn turn please'), 'turn please')
-})
-
-test('speech transcript merging keeps overlapping words only once', () => {
-  assert.equal(mergeSpeechTranscript('Mujhe order', 'order status batao'), 'Mujhe order status batao')
 })
 
 test('assistant speech echo detection recognizes short playback fragments', () => {
@@ -25,6 +21,12 @@ test('non-speech transcription markers are ignored without filtering normal spee
   assert.equal(isNonSpeechTranscript('<noise>'), true)
   assert.equal(isNonSpeechTranscript('[inaudible]'), true)
   assert.equal(isNonSpeechTranscript('noise cancelling headphones'), false)
+})
+
+test('silent or brief noise activity is discarded before transcription', () => {
+  assert.equal(hasMeaningfulSpeechActivity(Array(12).fill(0.01)), false)
+  assert.equal(hasMeaningfulSpeechActivity([0.04, 0.04, 0.04]), false)
+  assert.equal(hasMeaningfulSpeechActivity(Array(6).fill(0.04)), true)
 })
 
 test('speech chunking exposes complete sentences before the stream is finished', () => {

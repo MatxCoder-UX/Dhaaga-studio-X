@@ -4,6 +4,7 @@ import {
   generateSpeechResponse,
   GEMINI_TTS_FALLBACK_MODEL,
   GEMINI_TTS_MODEL,
+  GEMINI_TTS_SECONDARY_FALLBACK_MODEL,
 } from '../services/geminiTtsService.js';
 
 test('Gemini TTS uses the v1beta interactions API and selected voice', async () => {
@@ -90,6 +91,45 @@ test('Gemini TTS falls back to the available Gemini 2.5 TTS endpoint', async () 
   assert.ok(requests[1].signal instanceof AbortSignal);
   assert.equal(audio.data, 'BAUG');
   assert.match(audio.mimeType, /^audio\/L16/);
+});
+
+test('Gemini TTS tries the secondary 3.8 model when both earlier models are busy', async () => {
+  const requests = [];
+  const client = {
+    interactions: {
+      async create(request) {
+        requests.push(request.model);
+        if (request.model !== GEMINI_TTS_SECONDARY_FALLBACK_MODEL) {
+          const error = new Error('Model overloaded.');
+          error.status = 503;
+          throw error;
+        }
+        return { output_audio: { data: 'BwgJ', mime_type: 'audio/wav' } };
+      },
+    },
+    models: {
+      async generateContent(request) {
+        requests.push(request.model);
+        const error = new Error('Quota exhausted.');
+        error.status = 429;
+        throw error;
+      },
+    },
+  };
+
+  const audio = await generateSpeechResponse({
+    text: 'Salam.',
+    voice: 'Aoede',
+    language: 'ur-PK',
+    client,
+  });
+
+  assert.deepEqual(requests, [
+    GEMINI_TTS_MODEL,
+    GEMINI_TTS_FALLBACK_MODEL,
+    GEMINI_TTS_SECONDARY_FALLBACK_MODEL,
+  ]);
+  assert.deepEqual(audio, { data: 'BwgJ', mimeType: 'audio/wav' });
 });
 
 test('Gemini TTS does not fall back for non-retryable errors', async () => {
