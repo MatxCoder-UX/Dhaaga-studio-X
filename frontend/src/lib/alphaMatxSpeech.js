@@ -3,6 +3,30 @@ export const normalizeTranscript = (text) => text
   .replace(/\b(\w+)(?:\s+\1\b)+/gi, '$1')
   .trim()
 
+export const extractSpeechChunks = (text, flush = false) => {
+  const chunks = []
+  const sentenceBoundary = /[.!?؟۔](?:["'”’)\]]*)\s+|\n+/g
+  let start = 0
+  for (const match of text.matchAll(sentenceBoundary)) {
+    const end = match.index + match[0].length
+    const chunk = text.slice(start, end).trim()
+    if (chunk) chunks.push(chunk)
+    start = end
+  }
+
+  let remainder = text.slice(start).trimStart()
+  if (!flush && remainder.length >= 180) {
+    const boundary = remainder.lastIndexOf(' ', 180)
+    if (boundary >= 80) {
+      chunks.push(remainder.slice(0, boundary).trim())
+      remainder = remainder.slice(boundary + 1).trimStart()
+    }
+  }
+  if (flush && remainder) chunks.push(remainder)
+
+  return { chunks, remainder: flush ? '' : remainder }
+}
+
 const normalizeSpeechForComparison = (text) => normalizeTranscript(
   text.toLowerCase().replace(/[.,!?;:'"(){}]/g, ' '),
 )

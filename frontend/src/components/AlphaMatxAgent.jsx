@@ -23,6 +23,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import useAuth from '../context/useAuth'
 import { useCart } from '../context/useCart'
 import {
+  extractSpeechChunks,
   isAssistantSpeechEcho,
   mergeSpeechTranscript,
   normalizeTranscript,
@@ -283,6 +284,9 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const lastSentTranscriptRef = useRef({ text: '', time: 0 })
   const nativeAudioRef = useRef(null)
   const nativeAudioUrlRef = useRef('')
+  const speechQueueRef = useRef([])
+  const speechQueueActiveRef = useRef(false)
+  const streamingSpeechBufferRef = useRef('')
   const speechFetchControllerRef = useRef(null)
   const speechRequestIdRef = useRef(0)
   const assistantSpeechEndedAtRef = useRef(0)
@@ -298,6 +302,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const assistantSpeechTextRef = useRef('')
   const recognitionErrorRef = useRef(false)
   const rateLimitedUntilRef = useRef(0)
+  const voiceEnabledRef = useRef(voiceEnabled)
   const chatLongPressTimerRef = useRef(null)
   const suppressHistoryClickRef = useRef(false)
   const closeAssistantRef = useRef(null)
@@ -313,6 +318,10 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   useEffect(() => {
     liveVoiceRef.current = liveVoice
   }, [liveVoice, liveVoiceRef])
+
+  useEffect(() => {
+    voiceEnabledRef.current = voiceEnabled
+  }, [voiceEnabled])
 
   useEffect(() => {
     const visualViewport = window.visualViewport
@@ -353,10 +362,19 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     nativeAudioUrlRef.current = ''
   }
 
+  const clearSpeechQueue = () => {
+    speechQueueRef.current = []
+    speechQueueActiveRef.current = false
+    streamingSpeechBufferRef.current = ''
+  }
+
   const interruptForBargeIn = () => {
-    const wasActive = speechActiveRef.current
-    if (!wasActive) return
-    stopNativeSpeech()
+    const wasBusy = speechActiveRef.current
+      || speechQueueActiveRef.current
+      || conversationBusyRef.current
+    if (!wasBusy) return
+    if (speechActiveRef.current) stopNativeSpeech()
+    clearSpeechQueue()
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
     conversationBusyRef.current = false
@@ -460,9 +478,15 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   }
 
   const speak = (text) => {
-    if (!voiceEnabled || !text?.trim()) return
+    if (!voiceEnabledRef.current || !text?.trim()) return
     const replyText = enforceRomanUrduScript(text, speechLanguage).trim()
     if (!replyText) return
+    if (speechActiveRef.current) {
+      speechQueueRef.current.push(replyText)
+      speechQueueActiveRef.current = true
+      return
+    }
+    speechQueueActiveRef.current = true
     stopNativeSpeech()
     speechStartPendingRef.current = false
     assistantSpeechTextRef.current = replyText
@@ -484,6 +508,16 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       nativeAudioUrlRef.current = ''
       speechActiveRef.current = false
       speechStartPendingRef.current = false
+      if (playbackError) {
+        clearSpeechQueue()
+      } else {
+        const nextSpeech = speechQueueRef.current.shift()
+        if (nextSpeech) {
+          window.setTimeout(() => speakRef.current?.(nextSpeech), 0)
+          return
+        }
+        speechQueueActiveRef.current = false
+      }
       assistantSpeechEndedAtRef.current = Date.now()
       setIsSpeaking(false)
       if (playbackError) {
@@ -538,6 +572,25 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
     playGeminiAudio()
   }
+  const enqueueSpeech = (text) => {
+    if (!voiceEnabledRef.current || !text?.trim()) return
+    if (speechActiveRef.current || speechQueueActiveRef.current) {
+      speechQueueRef.current.push(text.trim())
+      speechQueueActiveRef.current = true
+      return
+    }
+    speechQueueActiveRef.current = true
+    speakRef.current?.(text)
+  }
+  const queueStreamingSpeech = (text, flush = false) => {
+    if (!voiceEnabledRef.current) return
+    const { chunks, remainder } = extractSpeechChunks(
+      `${streamingSpeechBufferRef.current}${text}`,
+      flush,
+    )
+    streamingSpeechBufferRef.current = remainder
+    chunks.forEach(enqueueSpeech)
+  }
   useEffect(() => {
     speakRef.current = speak
     openRef.current = open
@@ -546,6 +599,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   useEffect(() => () => {
     liveVoiceRef.current = false
     speechActiveRef.current = false
+    clearSpeechQueue()
     window.clearTimeout(speechSilenceTimerRef.current)
     window.clearTimeout(speechRestartTimerRef.current)
     window.clearTimeout(userSpeechSilenceTimerRef.current)
@@ -865,6 +919,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       && now - lastSentTranscriptRef.current.time < 3500
     ) return
     if (voiceTranscript) lastSentTranscriptRef.current = { text: content, time: now }
+    streamingSpeechBufferRef.current = ''
     setMessage('')
     setError('')
     setVoiceMessage('')
@@ -937,6 +992,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
               : enforceRomanUrduScript(eventData.text, speechLanguage)
             if (!safeText) continue
             streamingReply += safeText
+            queueStreamingSpeech(safeText)
             setMessages((current) => {
               const exists = current.some((entry) => entry.id === assistantId)
               return exists
@@ -959,6 +1015,11 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
         : enforceRomanUrduScript(data.reply || streamingReply, speechLanguage)
       if (!data.reply.trim()) {
         throw new Error('Gemini did not return a readable reply. Please ask again.')
+      }
+      if (streamingReply.trim()) {
+        queueStreamingSpeech('', true)
+      } else {
+        enqueueSpeech(data.reply)
       }
       const approveImmediately = data.action?.type === 'approve_seller_product' && isExplicitApproval(content)
       const confirmPaymentImmediately = data.action?.type === 'confirm_payment'
@@ -991,7 +1052,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       if (localAdminSection) {
         navigate(`/admin?section=${encodeURIComponent(adminSections[localAdminSection])}`)
       }
-      speak(data.reply)
       if (data.action?.type === 'approve_seller_product' && !approveImmediately) {
         setError('For safety, say “approve” with the product name or use the confirmation button.')
       } else if (data.action?.type === 'approve_seller_account' && !approveSellerImmediately) {
@@ -1007,6 +1067,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       }
     } catch (requestError) {
       if (requestError.name === 'AbortError') {
+        clearSpeechQueue()
         if (assistantId) setMessages((current) => current.filter((entry) => entry.id !== assistantId))
       } else if (requestError.status === 429) {
         const retryAfter = Number(requestError.retryAfter)
@@ -1069,7 +1130,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       setVoiceMessage('Heard you. Thinking…')
       setLiveAgentStatus('thinking')
       sendMessageRef.current?.(null, completeTranscript)
-    }, 1000)
+    }, 450)
   }
 
   const startListening = (forceLive = false) => {
@@ -1115,10 +1176,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
         : currentStatus === 'thinking' ? 'Thinking…' : liveVoiceRef.current ? 'Listening…' : 'Voice input ready.')
     }
     recognition.onspeechstart = () => {
-      if (liveVoiceRef.current) {
-        speechStartPendingRef.current = true
-        if (!speechActiveRef.current) markUserSpeechActivity(true, 900)
+      if (!liveVoiceRef.current) return
+      speechStartPendingRef.current = true
+      if (speechActiveRef.current || speechQueueActiveRef.current || conversationBusyRef.current) {
+        interruptForBargeIn()
       }
+      markUserSpeechActivity(true, 900)
     }
     recognition.onspeechend = () => {
       markUserSpeechActivity(false)
@@ -1143,14 +1206,16 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       const interimTranscript = normalizeTranscript(interimParts.join(' '))
       const candidateTranscript = normalizeTranscript([transcript, interimTranscript].filter(Boolean).join(' '))
       if (conversationBusyRef.current && !speechActiveRef.current) {
-        speechStartPendingRef.current = false
-        return
+        if (!liveVoiceRef.current || !candidateTranscript) {
+          speechStartPendingRef.current = false
+          return
+        }
+        interruptForBargeIn()
       }
-      if (turnLockRef.current && !speechActiveRef.current) return
-      if (speechActiveRef.current) {
+      if (turnLockRef.current && !speechActiveRef.current && !speechQueueActiveRef.current) return
+      if (speechActiveRef.current || speechQueueActiveRef.current) {
         if (
           !liveVoiceRef.current
-          || !speechStartPendingRef.current
           || !candidateTranscript
           || isAssistantSpeechEcho(candidateTranscript, assistantSpeechTextRef.current)
         ) return
@@ -1284,6 +1349,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       setLiveVoice(false)
       speechActiveRef.current = false
       setIsSpeaking(false)
+      clearSpeechQueue()
       markUserSpeechActivity(false)
       stopNativeSpeech()
       setLiveAgentStatus('idle')
@@ -1311,6 +1377,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     openRef.current = false
     liveVoiceRef.current = false
     speechActiveRef.current = false
+    clearSpeechQueue()
     setIsSpeaking(false)
     markUserSpeechActivity(false)
     conversationBusyRef.current = false
@@ -1355,6 +1422,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       if (
         event.timeStamp === launcherToggleEventTimeRef.current
         || panelRef.current?.contains(target)
+        || eventPath.includes(panelRef.current)
         || launcherRef.current?.contains(target)
         || eventPath.includes(launcherRef.current)
       ) return
@@ -1505,7 +1573,9 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
 
   const toggleSpokenReplies = () => {
     setVoiceEnabled((enabled) => {
+      voiceEnabledRef.current = !enabled
       if (enabled) {
+        clearSpeechQueue()
         stopNativeSpeech()
         speechActiveRef.current = false
         setIsSpeaking(false)

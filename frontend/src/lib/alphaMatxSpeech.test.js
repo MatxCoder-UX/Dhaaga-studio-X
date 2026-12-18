@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  extractSpeechChunks,
   isAssistantSpeechEcho,
   mergeSpeechTranscript,
   normalizeTranscript,
@@ -17,4 +18,13 @@ test('speech transcript merging keeps overlapping words only once', () => {
 test('assistant speech echo detection recognizes short playback fragments', () => {
   assert.equal(isAssistantSpeechEcho('Hello welcome', 'Hello! Welcome to our store.'), true)
   assert.equal(isAssistantSpeechEcho('Can you help me?', 'Hello! Welcome to our store.'), false)
+})
+
+test('speech chunking exposes complete sentences before the stream is finished', () => {
+  const first = extractSpeechChunks('Salam dosto. Yeh abhi', false)
+  assert.deepEqual(first, { chunks: ['Salam dosto.'], remainder: 'Yeh abhi' })
+  assert.deepEqual(extractSpeechChunks(first.remainder, true), {
+    chunks: ['Yeh abhi'],
+    remainder: '',
+  })
 })

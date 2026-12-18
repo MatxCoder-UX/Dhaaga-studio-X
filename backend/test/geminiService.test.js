@@ -48,6 +48,26 @@ test('Gemini structured responses use the primary model and do not store interac
   assert.ok(requests[0].options.signal instanceof AbortSignal);
 });
 
+test('Gemini structured SDK responses return without invoking streaming callbacks', async () => {
+  const client = {
+    models: {
+      async generateContent() {
+        return { text: '{"reply":"hello","intent":"general"}' };
+      },
+    },
+  };
+
+  const result = await generateStructuredResponse({
+    input: 'Hi',
+    systemInstruction: 'Reply in the user language.',
+    schema,
+    client,
+  });
+
+  assert.equal(result.model, GEMINI_PRIMARY_MODEL);
+  assert.deepEqual(result.data, { reply: 'hello', intent: 'general' });
+});
+
 test('Gemini rate limits fall back to the configured low-latency model', async () => {
   const requestedModels = [];
   const client = {
@@ -179,7 +199,7 @@ test('Gemini native speech rejects unsupported voices and missing audio', async 
   );
 });
 
-test('Gemini streaming uses direct SDK fallback when interactions are unavailable', async () => {
+test('Gemini streaming uses the direct SDK low-latency model before interactions', async () => {
   const deltas = [];
   const client = {
     interactions: {
@@ -207,6 +227,43 @@ test('Gemini streaming uses direct SDK fallback when interactions are unavailabl
   assert.equal(result.model, GEMINI_FALLBACK_MODEL);
   assert.equal(result.data.reply, 'Live fallback ready');
   assert.equal(deltas.length, 1);
+});
+
+test('Gemini streaming emits SDK text chunks and falls back on low-latency model quota', async () => {
+  const requestedModels = [];
+  const deltas = [];
+  const client = {
+    models: {
+      async generateContentStream({ model }) {
+        requestedModels.push(model);
+        if (model === GEMINI_FALLBACK_MODEL) {
+          const error = new Error('Rate limited');
+          error.status = 429;
+          throw error;
+        }
+        return (async function* () {
+          yield { text: '{"reply":"Hi, ' };
+          yield { text: 'welcome!","intent":"general"}' };
+        })();
+      },
+    },
+  };
+
+  const result = await generateStreamingResponse({
+    input: 'Hello',
+    systemInstruction: 'Answer the question.',
+    schema,
+    client,
+    onText: (delta, accumulated) => deltas.push({ delta, accumulated }),
+  });
+
+  assert.deepEqual(requestedModels, [GEMINI_FALLBACK_MODEL, GEMINI_PRIMARY_MODEL]);
+  assert.deepEqual(deltas.map(({ delta }) => delta), [
+    '{"reply":"Hi, ',
+    'welcome!","intent":"general"}',
+  ]);
+  assert.equal(result.data.reply, 'Hi, welcome!');
+  assert.equal(result.data.intent, 'general');
 });
 
 test('Gemini payment slip vision validates a data URL without auto-confirming', async () => {

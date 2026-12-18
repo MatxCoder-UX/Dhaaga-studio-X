@@ -3,7 +3,7 @@ import { GoogleGenAI } from '@google/genai';
 export const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 export const GEMINI_TTS_FALLBACK_MODEL = 'gemini-2.5-flash-preview-tts';
 export const GEMINI_TTS_VOICES = ['Aoede', 'Charon', 'Fenrir', 'Kore', 'Puck'];
-const SPEECH_TIMEOUT_MS = 8_000;
+const SPEECH_TIMEOUT_MS = 3_500;
 const SPEECH_FALLBACK_TIMEOUT_MS = 25_000;
 
 export class GeminiTtsConfigurationError extends Error {
