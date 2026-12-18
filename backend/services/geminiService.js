@@ -377,6 +377,55 @@ export const generateSpeechResponse = async ({
   }
 };
 
+export const transcribeSpeechAudio = async ({
+  audio,
+  mimeType,
+  timeoutMs = 15_000,
+  client: injectedClient,
+  apiKey = process.env.GEMINI_API_KEY,
+}) => {
+  if (!injectedClient && !apiKey) throw new GeminiConfigurationError();
+  const client = injectedClient || new GoogleGenAI({ apiKey });
+  const models = [GEMINI_FALLBACK_MODEL, GEMINI_PRIMARY_MODEL];
+
+  for (let index = 0; index < models.length; index += 1) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      const response = await client.models.generateContent({
+        model: models[index],
+        contents: [{
+          role: 'user',
+          parts: [
+            { text: 'Transcribe only the words spoken in this audio. Do not answer or translate. Preserve the spoken language and script. If there is no speech, return an empty response.' },
+            { inlineData: { mimeType, data: audio } },
+          ],
+        }],
+        config: { maxOutputTokens: 256, temperature: 0 },
+      }, { signal: controller.signal });
+      return response.text?.trim() || '';
+    } catch (error) {
+      if (timedOut) {
+        const timeoutError = new Error('Gemini speech recognition timed out.');
+        timeoutError.name = 'TimeoutError';
+        if (index === 0) continue;
+        throw timeoutError;
+      }
+      if (index === 0) continue;
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  throw new Error('Gemini speech recognition is temporarily unavailable.');
+};
+
 export const verifyPaymentSlipImage = async ({
   imageUrl,
   expectedAmount,

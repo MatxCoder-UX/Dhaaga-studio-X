@@ -7,6 +7,7 @@ import mongoose from 'mongoose';
 import {
   generateStructuredResponse,
   generateStreamingResponse,
+  transcribeSpeechAudio,
   verifyPaymentSlipImage,
 } from '../services/geminiService.js';
 import { generateSpeechResponse, GEMINI_TTS_VOICES } from '../services/geminiTtsService.js';
@@ -1112,6 +1113,39 @@ const generateSpeech = async (req, res) => {
   try {
     const audio = await generateSpeechResponse({ text, voice, language });
     return res.status(200).json(normalizeSpeechAudio(audio));
+  } catch (error) {
+    return responseError(res, error);
+  }
+};
+
+export const transcribeAgentSpeech = async (req, res) => {
+  const audio = req.body?.audio;
+  const mimeType = cleanString(req.body?.mimeType, 80).split(';')[0].toLowerCase();
+  const allowedMimeTypes = new Set([
+    'audio/aac',
+    'audio/flac',
+    'audio/mp4',
+    'audio/mpeg',
+    'audio/ogg',
+    'audio/wav',
+    'audio/webm',
+  ]);
+  if (typeof audio !== 'string' || audio.length < 16) {
+    return res.status(400).json({ message: 'A recorded speech clip is required.' });
+  }
+  if (audio.length > 1_500_000) {
+    return res.status(413).json({ message: 'Speech clip is too large. Keep each voice turn under 12 seconds.' });
+  }
+  if (audio.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(audio)) {
+    return res.status(400).json({ message: 'The recorded speech clip is invalid.' });
+  }
+  if (!allowedMimeTypes.has(mimeType)) {
+    return res.status(400).json({ message: 'This recorded audio format is not supported.' });
+  }
+
+  try {
+    const transcript = await transcribeSpeechAudio({ audio, mimeType });
+    return res.status(200).json({ transcript });
   } catch (error) {
     return responseError(res, error);
   }

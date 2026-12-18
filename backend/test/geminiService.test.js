@@ -4,6 +4,7 @@ import {
   generateStructuredResponse,
   generateSpeechResponse,
   generateStreamingResponse,
+  transcribeSpeechAudio,
   verifyPaymentSlipImage,
   GEMINI_FALLBACK_MODEL,
   GEMINI_PRIMARY_MODEL,
@@ -264,6 +265,53 @@ test('Gemini streaming emits SDK text chunks and falls back on low-latency model
   ]);
   assert.equal(result.data.reply, 'Hi, welcome!');
   assert.equal(result.data.intent, 'general');
+});
+
+test('Gemini speech transcription sends audio to the low-latency model and preserves its transcript', async () => {
+  let request;
+  const client = {
+    models: {
+      async generateContent(value, options) {
+        request = { value, options };
+        return { text: 'Can you help me?' };
+      },
+    },
+  };
+
+  const transcript = await transcribeSpeechAudio({
+    audio: 'AQIDBA==',
+    mimeType: 'audio/webm',
+    client,
+  });
+
+  assert.equal(transcript, 'Can you help me?');
+  assert.equal(request.value.model, GEMINI_FALLBACK_MODEL);
+  assert.deepEqual(request.value.contents[0].parts[1], {
+    inlineData: { mimeType: 'audio/webm', data: 'AQIDBA==' },
+  });
+  assert.ok(request.options.signal instanceof AbortSignal);
+});
+
+test('Gemini speech transcription tries the primary model when the low-latency model fails', async () => {
+  const requestedModels = [];
+  const client = {
+    models: {
+      async generateContent({ model }) {
+        requestedModels.push(model);
+        if (model === GEMINI_FALLBACK_MODEL) throw new Error('Unavailable');
+        return { text: 'Salam.' };
+      },
+    },
+  };
+
+  const transcript = await transcribeSpeechAudio({
+    audio: 'AQIDBA==',
+    mimeType: 'audio/webm',
+    client,
+  });
+
+  assert.deepEqual(requestedModels, [GEMINI_FALLBACK_MODEL, GEMINI_PRIMARY_MODEL]);
+  assert.equal(transcript, 'Salam.');
 });
 
 test('Gemini payment slip vision validates a data URL without auto-confirming', async () => {

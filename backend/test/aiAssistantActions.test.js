@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateAgentSpeech, safeAction } from '../controllers/aiController.js';
+import {
+  generateAgentSpeech,
+  safeAction,
+  transcribeAgentSpeech,
+} from '../controllers/aiController.js';
 import Order from '../models/Order.js';
 
 const departments = [{
@@ -29,6 +33,37 @@ test('agent speech endpoint rejects unsupported Gemini voices before generation'
 
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.message, 'Choose a supported Gemini voice.');
+});
+
+test('agent transcription endpoint rejects empty and unsupported audio before Gemini', async () => {
+  const createResponse = () => ({
+    statusCode: 0,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  });
+
+  const emptyResponse = createResponse();
+  await transcribeAgentSpeech({ body: {} }, emptyResponse);
+  assert.equal(emptyResponse.statusCode, 400);
+
+  const invalidMimeResponse = createResponse();
+  await transcribeAgentSpeech({
+    body: { audio: 'AQIDBA==', mimeType: 'application/octet-stream' },
+  }, invalidMimeResponse);
+  assert.equal(invalidMimeResponse.statusCode, 400);
+
+  const invalidDataResponse = createResponse();
+  await transcribeAgentSpeech({
+    body: { audio: 'not-base64!', mimeType: 'audio/webm' },
+  }, invalidDataResponse);
+  assert.equal(invalidDataResponse.statusCode, 400);
 });
 
 test('seller product drafts only accept known categories and valid numeric facts', () => {

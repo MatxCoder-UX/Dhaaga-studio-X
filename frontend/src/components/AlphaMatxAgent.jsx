@@ -279,6 +279,20 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const finalizedSpeechResultIndexesRef = useRef(new Set())
   const speechRestartTimerRef = useRef(null)
   const userSpeechSilenceTimerRef = useRef(null)
+  const geminiSpeechCaptureRef = useRef({
+    stream: null,
+    recorder: null,
+    audioContext: null,
+    audioSource: null,
+    analyser: null,
+    frameId: 0,
+    silenceTimerId: 0,
+    chunks: [],
+    sessionId: 0,
+    recordingStartedAt: 0,
+    lastVoiceAt: 0,
+  })
+  const geminiTranscriptionControllerRef = useRef(null)
   const abortControllerRef = useRef(null)
   const lastFinalTranscriptRef = useRef({ text: '', time: 0 })
   const lastSentTranscriptRef = useRef({ text: '', time: 0 })
@@ -292,6 +306,8 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const assistantSpeechEndedAtRef = useRef(0)
   const sendMessageRef = useRef(null)
   const startListeningRef = useRef(null)
+  const startGeminiSpeechCaptureRef = useRef(null)
+  const stopGeminiSpeechCaptureRef = useRef(null)
   const speakRef = useRef(null)
   const isLiveRef = useRef(false)
   const liveVoiceRef = isLiveRef
@@ -433,6 +449,211 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
   }
 
+  const stopGeminiSpeechCapture = () => {
+    const capture = geminiSpeechCaptureRef.current
+    capture.sessionId += 1
+    window.cancelAnimationFrame(capture.frameId)
+    window.clearTimeout(capture.silenceTimerId)
+    geminiTranscriptionControllerRef.current?.abort()
+    geminiTranscriptionControllerRef.current = null
+    if (capture.recorder) {
+      capture.recorder.onstop = null
+      if (capture.recorder.state !== 'inactive') capture.recorder.stop()
+    }
+    capture.recorder = null
+    capture.chunks = []
+    capture.stream?.getTracks().forEach((track) => track.stop())
+    capture.stream = null
+    capture.audioSource = null
+    capture.analyser = null
+    if (capture.audioContext && capture.audioContext.state !== 'closed') {
+      capture.audioContext.close().catch((audioError) => {
+        console.warn('Gemini microphone audio context could not close.', audioError)
+      })
+    }
+    capture.audioContext = null
+    capture.frameId = 0
+    capture.silenceTimerId = 0
+  }
+
+  const transcribeGeminiSpeech = async (blob, sessionId) => {
+    if (blob.size < 1200 || !liveVoiceRef.current) return
+    const capture = geminiSpeechCaptureRef.current
+    if (capture.sessionId !== sessionId) return
+    const controller = new AbortController()
+    geminiTranscriptionControllerRef.current = controller
+    setVoiceMessage('Gemini is transcribing your voice…')
+
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      let binary = ''
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+      }
+      const response = await fetch(`${API_URL}/ai/transcribe`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audio: btoa(binary),
+          mimeType: blob.type.split(';')[0] || 'audio/webm',
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.message || 'Gemini could not transcribe that voice clip.')
+      if (controller.signal.aborted || capture.sessionId !== sessionId || !liveVoiceRef.current) return
+
+      const transcript = normalizeTranscript(data.transcript || '')
+      if (!transcript) {
+        setVoiceMessage('I did not catch that. Please speak a little closer to the microphone.')
+        setLiveAgentStatus('listening')
+        return
+      }
+      if (isAssistantSpeechEcho(transcript, assistantSpeechTextRef.current)) {
+        setVoiceMessage('Listening…')
+        setLiveAgentStatus('listening')
+        return
+      }
+      const now = Date.now()
+      if (
+        lastFinalTranscriptRef.current.text.toLowerCase() === transcript.toLowerCase()
+        && now - lastFinalTranscriptRef.current.time < 2500
+      ) return
+      lastFinalTranscriptRef.current = { text: transcript, time: now }
+      setMessage(transcript)
+      setVoiceMessage('Heard you. Thinking…')
+      setLiveAgentStatus('thinking')
+      sendMessageRef.current?.(null, transcript)
+    } catch (transcriptionError) {
+      if (!controller.signal.aborted && liveVoiceRef.current) {
+        setError(transcriptionError.message || 'Gemini could not recognize your voice.')
+        setVoiceMessage('Gemini voice recognition failed. Please check your connection and try again.')
+        setLiveAgentStatus('listening')
+      }
+    } finally {
+      if (geminiTranscriptionControllerRef.current === controller) {
+        geminiTranscriptionControllerRef.current = null
+      }
+    }
+  }
+
+  const startGeminiSpeechCapture = async () => {
+    const capture = geminiSpeechCaptureRef.current
+    if (!liveVoiceRef.current || !openRef.current || capture.stream) return
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setListening(false)
+      setLiveAgentStatus('idle')
+      setVoiceMessage('This browser does not support microphone recording. Please use a current version of Chrome or Edge.')
+      return
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      })
+      if (!liveVoiceRef.current || !openRef.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      capture.sessionId += 1
+      const sessionId = capture.sessionId
+      capture.stream = stream
+      const AudioContextConstructor = window.AudioContext || window.webkitAudioContext
+      if (!AudioContextConstructor) throw new Error('Audio capture is not supported by this browser.')
+      const audioContext = new AudioContextConstructor()
+      capture.audioContext = audioContext
+      await audioContext.resume()
+      const analyser = audioContext.createAnalyser()
+      analyser.fftSize = 1024
+      const audioSource = audioContext.createMediaStreamSource(stream)
+      audioSource.connect(analyser)
+      capture.audioSource = audioSource
+      capture.analyser = analyser
+      const preferredMimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : ''
+      const recorder = new MediaRecorder(stream, preferredMimeType ? { mimeType: preferredMimeType } : undefined)
+      capture.recorder = null
+      capture.chunks = []
+      capture.lastVoiceAt = 0
+      setListening(true)
+      setLiveAgentStatus('listening')
+      setVoiceMessage('Gemini voice input is ready. Speak naturally…')
+
+      const beginRecording = () => {
+        if (capture.sessionId !== sessionId || capture.recorder || !liveVoiceRef.current) return
+        capture.chunks = []
+        capture.recordingStartedAt = Date.now()
+        capture.lastVoiceAt = capture.recordingStartedAt
+        capture.recorder = recorder
+        markUserSpeechActivity(true)
+        if (speechActiveRef.current || speechQueueActiveRef.current || conversationBusyRef.current) {
+          interruptForBargeIn()
+        }
+        recorder.start()
+      }
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) capture.chunks.push(event.data)
+      }
+      recorder.onstop = () => {
+        const chunks = capture.chunks
+        capture.chunks = []
+        if (capture.recorder === recorder) capture.recorder = null
+        markUserSpeechActivity(false)
+        if (capture.sessionId === sessionId) {
+          void transcribeGeminiSpeech(
+            new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }),
+            sessionId,
+          )
+        }
+      }
+
+      const samples = new Uint8Array(analyser.fftSize)
+      const monitorMicrophone = () => {
+        if (capture.sessionId !== sessionId || !liveVoiceRef.current) return
+        analyser.getByteTimeDomainData(samples)
+        const rms = Math.sqrt(samples.reduce((sum, sample) => (
+          sum + ((sample - 128) / 128) ** 2
+        ), 0) / samples.length)
+        const now = Date.now()
+        if (rms >= 0.035) {
+          capture.lastVoiceAt = now
+          window.clearTimeout(capture.silenceTimerId)
+          capture.silenceTimerId = 0
+          if (!capture.recorder) beginRecording()
+        } else if (capture.recorder?.state === 'recording') {
+          if (!capture.silenceTimerId) {
+            capture.silenceTimerId = window.setTimeout(() => {
+              capture.silenceTimerId = 0
+              if (capture.recorder?.state === 'recording') capture.recorder.stop()
+            }, 700)
+          }
+        }
+        if (
+          capture.recorder?.state === 'recording'
+          && now - capture.recordingStartedAt >= 12_000
+        ) {
+          capture.recorder.stop()
+        }
+        capture.frameId = window.requestAnimationFrame(monitorMicrophone)
+      }
+      capture.frameId = window.requestAnimationFrame(monitorMicrophone)
+    } catch (captureError) {
+      stopGeminiSpeechCapture()
+      setListening(false)
+      setLiveAgentStatus('idle')
+      setVoiceMessage(captureError.name === 'NotAllowedError'
+        ? 'Allow microphone access for this site, then restart live voice.'
+        : captureError.message || 'Gemini microphone input could not start.')
+    }
+  }
+
+  useEffect(() => {
+    startGeminiSpeechCaptureRef.current = startGeminiSpeechCapture
+    stopGeminiSpeechCaptureRef.current = stopGeminiSpeechCapture
+  })
+
   useEffect(() => {
     if (!open || !isAdmin) return undefined
     let active = true
@@ -463,6 +684,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       || conversationBusyRef.current
       || speechActiveRef.current
       || speechRecognitionRef.current
+      || geminiSpeechCaptureRef.current.stream
     ) return
     window.setTimeout(() => {
       if (
@@ -472,6 +694,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
         && !conversationBusyRef.current
         && !speechActiveRef.current
         && !speechRecognitionRef.current
+        && !geminiSpeechCaptureRef.current.stream
       ) {
         startListeningRef.current?.(true)
       }
@@ -608,6 +831,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     abortControllerRef.current?.abort()
     stopNativeSpeech()
     speechRecognitionRef.current?.stop()
+    stopGeminiSpeechCaptureRef.current?.()
   }, [liveVoiceRef])
 
   useEffect(() => {
@@ -1135,6 +1359,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   }
 
   const startListening = (forceLive = false) => {
+    if (geminiSpeechCaptureRef.current.stream) return
     if (listening && !forceLive) {
       liveVoiceRef.current = false
       setLiveVoice(false)
@@ -1147,9 +1372,8 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Recognition) {
-      setVoiceMessage('Voice recognition is not available in this browser. You can still type your message.')
-      setListening(false)
-      setLiveAgentStatus('idle')
+      setVoiceMessage('Browser voice recognition is unavailable. Switching to Gemini voice input…')
+      startGeminiSpeechCaptureRef.current?.()
       return
     }
     window.clearTimeout(speechRestartTimerRef.current)
@@ -1304,6 +1528,10 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
         recognitionErrorRef.current = true
         setListening(false)
         setLiveAgentStatus('idle')
+        if (event.error === 'service-not-allowed') {
+          recognitionNetworkFailureCountRef.current = 3
+          setVoiceMessage('Browser voice recognition is blocked. Switching to Gemini voice input…')
+        }
       } else if (event.error === 'audio-capture') {
         recognitionErrorRef.current = true
         setListening(false)
@@ -1315,6 +1543,11 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       markUserSpeechActivity(false)
       if (liveVoiceRef.current) {
         if (recognitionErrorRef.current) {
+          if (recognitionNetworkFailureCountRef.current >= 3) {
+            recognitionErrorRef.current = false
+            startGeminiSpeechCaptureRef.current?.()
+            return
+          }
           setListening(false)
           setLiveAgentStatus('idle')
           return
@@ -1371,6 +1604,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       clearSpeechQueue()
       markUserSpeechActivity(false)
       stopNativeSpeech()
+      stopGeminiSpeechCaptureRef.current?.()
       setLiveAgentStatus('idle')
       window.clearTimeout(speechSilenceTimerRef.current)
       speechSilenceTimerRef.current = null
@@ -1414,6 +1648,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     abortControllerRef.current?.abort()
     stopNativeSpeech()
     speechRecognitionRef.current?.stop()
+    stopGeminiSpeechCaptureRef.current?.()
   }
 
   const toggleAssistant = (event) => {
