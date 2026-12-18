@@ -25,6 +25,7 @@ import { useCart } from '../context/useCart'
 import {
   extractSpeechChunks,
   isAssistantSpeechEcho,
+  isNonSpeechTranscript,
   mergeSpeechTranscript,
   normalizeTranscript,
 } from '../lib/alphaMatxSpeech'
@@ -482,6 +483,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     if (blob.size < 1200 || !liveVoiceRef.current) return
     const capture = geminiSpeechCaptureRef.current
     if (capture.sessionId !== sessionId) return
+    const cooldownSeconds = Math.ceil((rateLimitedUntilRef.current - Date.now()) / 1000)
+    if (cooldownSeconds > 0) {
+      setVoiceMessage(`Please wait ${cooldownSeconds}s before trying voice again.`)
+      setLiveAgentStatus('listening')
+      return
+    }
     const controller = new AbortController()
     geminiTranscriptionControllerRef.current = controller
     setVoiceMessage('Gemini is transcribing your voice…')
@@ -502,12 +509,22 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
         }),
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.message || 'Gemini could not transcribe that voice clip.')
+      if (!response.ok) {
+        const requestError = new Error(data.message || 'Gemini could not transcribe that voice clip.')
+        requestError.status = response.status
+        requestError.retryAfter = response.headers.get('Retry-After')
+        throw requestError
+      }
       if (controller.signal.aborted || capture.sessionId !== sessionId || !liveVoiceRef.current) return
 
       const transcript = normalizeTranscript(data.transcript || '')
       if (!transcript) {
         setVoiceMessage('I did not catch that. Please speak a little closer to the microphone.')
+        setLiveAgentStatus('listening')
+        return
+      }
+      if (isNonSpeechTranscript(transcript)) {
+        setVoiceMessage('Listening…')
         setLiveAgentStatus('listening')
         return
       }
@@ -528,6 +545,17 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       sendMessageRef.current?.(null, transcript)
     } catch (transcriptionError) {
       if (!controller.signal.aborted && liveVoiceRef.current) {
+        if (transcriptionError.status === 429) {
+          const retryAfter = Number(transcriptionError.retryAfter)
+          const waitSeconds = Number.isFinite(retryAfter) && retryAfter > 0
+            ? Math.ceil(retryAfter)
+            : 30
+          rateLimitedUntilRef.current = Date.now() + waitSeconds * 1000
+          setError(`The voice assistant is busy. Please try again in ${waitSeconds} seconds.`)
+          setVoiceMessage(`Please wait ${waitSeconds}s before trying voice again.`)
+          setLiveAgentStatus('listening')
+          return
+        }
         setError(transcriptionError.message || 'Gemini could not recognize your voice.')
         setVoiceMessage('Gemini voice recognition failed. Please check your connection and try again.')
         setLiveAgentStatus('listening')

@@ -3,6 +3,14 @@ export const normalizeTranscript = (text) => text
   .replace(/\b(\w+)(?:\s+\1\b)+/gi, '$1')
   .trim()
 
+export const isNonSpeechTranscript = (text) => {
+  const transcript = normalizeTranscript(text)
+    .toLowerCase()
+    .replace(/^[<[(]+|[>\])]+$/g, '')
+    .trim()
+  return ['noise', 'silence', 'inaudible', 'unintelligible', 'no speech'].includes(transcript)
+}
+
 export const extractSpeechChunks = (text, flush = false) => {
   const chunks = []
   const sentenceBoundary = /[.!?؟۔](?:["'”’)\]]*)\s+|\n+/g

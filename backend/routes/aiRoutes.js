@@ -29,7 +29,7 @@ import { createRequestRateLimit } from '../middleware/requestRateLimit.js';
 const router = Router();
 const customerAgentLimit = createRequestRateLimit({
   keyScope: 'alpha-matx-agent',
-  limit: 20,
+  limit: 60,
   windowMs: 10 * 60 * 1000,
 });
 const sellerAgentLimit = createRequestRateLimit({
@@ -59,7 +59,7 @@ const agentSpeechLimit = createRequestRateLimit({
 });
 const speechTranscriptionLimit = createRequestRateLimit({
   keyScope: 'alpha-matx-transcription',
-  limit: 20,
+  limit: 60,
   windowMs: 10 * 60 * 1000,
 });
 
