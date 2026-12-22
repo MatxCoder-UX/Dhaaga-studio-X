@@ -4,6 +4,7 @@
   right: max(20px, env(safe-area-inset-right));
   bottom: max(20px, env(safe-area-inset-bottom));
   font-family: inherit;
+  pointer-events: none;
 }
 
 .alpha-agent.is-open {
@@ -51,6 +52,7 @@
   cursor: pointer;
   font: inherit;
   transition: box-shadow 180ms ease;
+  pointer-events: auto;
 }
 
 .alpha-agent-launcher:hover {
@@ -98,6 +100,7 @@
   box-shadow: 0 20px 70px rgb(24 39 31 / 20%);
   color: #263a30;
   animation: alpha-agent-enter 220ms cubic-bezier(.2, .8, .2, 1) both;
+  pointer-events: auto;
 }
 
 .alpha-agent.is-open .alpha-agent-panel {
@@ -1097,7 +1100,7 @@
   .alpha-agent {
     right: 12px;
     bottom: max(12px, env(safe-area-inset-bottom));
-    width: min(390px, calc(100vw - 40px));
+    width: auto;
   }
 
   .alpha-agent-panel {
@@ -1155,6 +1158,17 @@
     padding-inline: 10px;
   }
 
+}
+
+html.cookie-consent-visible .alpha-agent:not(.is-open) {
+  bottom: var(--cookie-consent-agent-bottom, 20px);
+}
+
+html.cookie-consent-visible .alpha-agent.is-open .alpha-agent-panel {
+  bottom: var(--cookie-consent-agent-bottom, 20px);
+  height: min(620px, calc(var(--alpha-agent-viewport-height, 100dvh) - var(--cookie-consent-agent-bottom, 20px) - 24px));
+  max-height: calc(var(--alpha-agent-viewport-height, 100dvh) - var(--cookie-consent-agent-bottom, 20px) - 24px);
+  min-height: min(280px, calc(var(--alpha-agent-viewport-height, 100dvh) - var(--cookie-consent-agent-bottom, 20px) - 24px));
 }
 
 @media (prefers-reduced-motion: reduce) {

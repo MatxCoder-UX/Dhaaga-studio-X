@@ -48,6 +48,7 @@ const CookieConsent = () => {
   const [savingChoice, setSavingChoice] = useState('')
   const [error, setError] = useState('')
   const exitTimer = useRef(null)
+  const bannerRef = useRef(null)
 
   useEffect(() => {
     const openSettings = () => {
@@ -63,6 +64,34 @@ const CookieConsent = () => {
       if (exitTimer.current) window.clearTimeout(exitTimer.current)
     }
   }, [])
+
+  useEffect(() => {
+    const banner = bannerRef.current
+    const root = document.documentElement
+    if (!visible || !banner) {
+      root.classList.remove('cookie-consent-visible')
+      root.style.removeProperty('--cookie-consent-agent-bottom')
+      return undefined
+    }
+
+    const updateAgentPosition = () => {
+      const bannerTop = banner.getBoundingClientRect().top
+      const bottom = Math.ceil(window.innerHeight - bannerTop + 12)
+      root.style.setProperty('--cookie-consent-agent-bottom', `${bottom}px`)
+    }
+    const observer = new ResizeObserver(updateAgentPosition)
+    observer.observe(banner)
+    window.addEventListener('resize', updateAgentPosition)
+    root.classList.add('cookie-consent-visible')
+    updateAgentPosition()
+
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', updateAgentPosition)
+      root.classList.remove('cookie-consent-visible')
+      root.style.removeProperty('--cookie-consent-agent-bottom')
+    }
+  }, [visible])
 
   const dismissBanner = () => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -101,7 +130,11 @@ const CookieConsent = () => {
   if (!visible) return null
 
   return (
-    <section className={`cookie-consent-banner${isExiting ? ' is-exiting' : ''}`} aria-label="Cookie preferences">
+    <section
+      ref={bannerRef}
+      className={`cookie-consent-banner${isExiting ? ' is-exiting' : ''}`}
+      aria-label="Cookie preferences"
+    >
       <div className="cookie-consent-icon" aria-hidden="true"><Cookie size={22} /></div>
       <div className="cookie-consent-copy">
         <p className="eyebrow">Your privacy, your choice</p>
