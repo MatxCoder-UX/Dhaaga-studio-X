@@ -794,7 +794,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       markUserSpeechActivity(false)
       if (!liveVoiceRef.current || !openRef.current) return
       if (nativeSpeechRecognitionFallbackRef.current) {
-        nativeSpeechRecognitionFallbackRef.current = false
         startGeminiSpeechCaptureRef.current?.()
         return
       }
@@ -831,7 +830,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     if (!liveVoiceRef.current || !openRef.current) return
     if (nativeSpeechRecognitionDisabledRef.current) {
       if (nativeSpeechRecognitionFallbackRef.current) {
-        nativeSpeechRecognitionFallbackRef.current = false
         startGeminiSpeechCaptureRef.current?.()
       }
       return
