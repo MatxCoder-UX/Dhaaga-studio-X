@@ -294,6 +294,11 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const lastSentTranscriptRef = useRef({ text: '', time: 0 })
   const nativeAudioRef = useRef(null)
   const nativeAudioUrlRef = useRef('')
+  const nativeUtteranceRef = useRef(null)
+  const nativeSpeechRecognitionRef = useRef(null)
+  const nativeSpeechRecognitionSessionRef = useRef(0)
+  const nativeSpeechRecognitionDisabledRef = useRef(false)
+  const nativeSpeechRecognitionFallbackRef = useRef(false)
   const speechQueueRef = useRef([])
   const speechQueueActiveRef = useRef(false)
   const streamingSpeechBufferRef = useRef('')
@@ -301,6 +306,8 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const speechRequestIdRef = useRef(0)
   const assistantSpeechEndedAtRef = useRef(0)
   const sendMessageRef = useRef(null)
+  const startLiveVoiceCaptureRef = useRef(null)
+  const stopLiveVoiceCaptureRef = useRef(null)
   const startGeminiSpeechCaptureRef = useRef(null)
   const stopGeminiSpeechCaptureRef = useRef(null)
   const speakRef = useRef(null)
@@ -367,6 +374,10 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       nativeAudioRef.current.load()
     }
     nativeAudioRef.current = null
+    if (nativeUtteranceRef.current) {
+      window.speechSynthesis?.cancel()
+      nativeUtteranceRef.current = null
+    }
     if (nativeAudioUrlRef.current) URL.revokeObjectURL(nativeAudioUrlRef.current)
     nativeAudioUrlRef.current = ''
   }
@@ -468,6 +479,31 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     capture.silenceTimerId = 0
   }
 
+  const submitVoiceTranscript = (value) => {
+    const transcript = normalizeTranscript(typeof value === 'string' ? value : '')
+    if (!transcript) {
+      setVoiceMessage('I did not catch that. Please speak a little closer to the microphone.')
+      setLiveAgentStatus('listening')
+      return false
+    }
+    if (isNonSpeechTranscript(transcript) || isAssistantSpeechEcho(transcript, assistantSpeechTextRef.current)) {
+      setVoiceMessage('Listening…')
+      setLiveAgentStatus('listening')
+      return false
+    }
+    const now = Date.now()
+    if (
+      lastFinalTranscriptRef.current.text.toLowerCase() === transcript.toLowerCase()
+      && now - lastFinalTranscriptRef.current.time < 2500
+    ) return false
+    lastFinalTranscriptRef.current = { text: transcript, time: now }
+    setMessage(transcript)
+    setVoiceMessage('Heard you. Thinking…')
+    setLiveAgentStatus('thinking')
+    sendMessageRef.current?.(null, transcript)
+    return true
+  }
+
   const transcribeGeminiSpeech = async (blob, sessionId) => {
     if (blob.size < 1200 || !liveVoiceRef.current) return
     const capture = geminiSpeechCaptureRef.current
@@ -506,32 +542,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       }
       if (controller.signal.aborted || capture.sessionId !== sessionId || !liveVoiceRef.current) return
 
-      const transcript = normalizeTranscript(data.transcript || '')
-      if (!transcript) {
-        setVoiceMessage('I did not catch that. Please speak a little closer to the microphone.')
-        setLiveAgentStatus('listening')
-        return
-      }
-      if (isNonSpeechTranscript(transcript)) {
-        setVoiceMessage('Listening…')
-        setLiveAgentStatus('listening')
-        return
-      }
-      if (isAssistantSpeechEcho(transcript, assistantSpeechTextRef.current)) {
-        setVoiceMessage('Listening…')
-        setLiveAgentStatus('listening')
-        return
-      }
-      const now = Date.now()
-      if (
-        lastFinalTranscriptRef.current.text.toLowerCase() === transcript.toLowerCase()
-        && now - lastFinalTranscriptRef.current.time < 2500
-      ) return
-      lastFinalTranscriptRef.current = { text: transcript, time: now }
-      setMessage(transcript)
-      setVoiceMessage('Heard you. Thinking…')
-      setLiveAgentStatus('thinking')
-      sendMessageRef.current?.(null, transcript)
+      submitVoiceTranscript(data.transcript)
     } catch (transcriptionError) {
       if (!controller.signal.aborted && liveVoiceRef.current) {
         if (transcriptionError.status === 429) {
@@ -669,9 +680,175 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
   }
 
+  function resumeLiveVoice() {
+    if (
+      !liveVoiceRef.current
+      || !openRef.current
+      || turnLockRef.current
+      || conversationBusyRef.current
+      || speechActiveRef.current
+      || nativeSpeechRecognitionRef.current
+      || geminiSpeechCaptureRef.current.stream
+      || geminiSpeechCaptureRef.current.starting
+    ) return
+    window.setTimeout(() => {
+      if (
+        liveVoiceRef.current
+        && openRef.current
+        && !turnLockRef.current
+        && !conversationBusyRef.current
+        && !speechActiveRef.current
+        && !nativeSpeechRecognitionRef.current
+        && !geminiSpeechCaptureRef.current.stream
+        && !geminiSpeechCaptureRef.current.starting
+      ) {
+        startLiveVoiceCaptureRef.current?.()
+      }
+    }, 180)
+  }
+
+  const stopNativeSpeechRecognition = () => {
+    const recognition = nativeSpeechRecognitionRef.current
+    nativeSpeechRecognitionRef.current = null
+    nativeSpeechRecognitionSessionRef.current += 1
+    if (!recognition) return
+
+    recognition.onstart = null
+    recognition.onresult = null
+    recognition.onerror = null
+    recognition.onend = null
+    try {
+      recognition.abort()
+    } catch (recognitionError) {
+      if (recognitionError.name !== 'InvalidStateError') {
+        console.warn('Browser speech recognition could not be stopped.', recognitionError)
+      }
+    }
+  }
+
+  const startNativeSpeechRecognition = () => {
+    const SpeechRecognitionConstructor = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SpeechRecognitionConstructor || nativeSpeechRecognitionDisabledRef.current) return false
+    if (nativeSpeechRecognitionRef.current) return true
+
+    let recognition
+    try {
+      recognition = new SpeechRecognitionConstructor()
+    } catch (recognitionError) {
+      console.warn('Browser speech recognition could not start.', recognitionError)
+      return false
+    }
+    const sessionId = ++nativeSpeechRecognitionSessionRef.current
+    recognition.lang = getSpeechLocale('', speechLanguage)
+    recognition.continuous = false
+    recognition.interimResults = true
+    recognition.maxAlternatives = 1
+    nativeSpeechRecognitionRef.current = recognition
+
+    recognition.onstart = () => {
+      if (sessionId !== nativeSpeechRecognitionSessionRef.current) return
+      setLiveAgentStatus('listening')
+      setVoiceMessage('Listening…')
+    }
+    recognition.onresult = (event) => {
+      if (sessionId !== nativeSpeechRecognitionSessionRef.current || !liveVoiceRef.current) return
+      let finalTranscript = ''
+      let interimTranscript = ''
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index]
+        const text = result[0]?.transcript || ''
+        if (result.isFinal) finalTranscript += `${text} `
+        else interimTranscript += `${text} `
+      }
+      if (interimTranscript.trim()) {
+        markUserSpeechActivity(true, 350)
+        setVoiceMessage(interimTranscript.trim())
+      }
+      if (finalTranscript.trim()) {
+        markUserSpeechActivity(false)
+        submitVoiceTranscript(finalTranscript)
+      }
+    }
+    recognition.onerror = (event) => {
+      if (sessionId !== nativeSpeechRecognitionSessionRef.current) return
+      if (['aborted', 'no-speech'].includes(event.error)) return
+      if (['network', 'language-not-supported'].includes(event.error)) {
+        nativeSpeechRecognitionDisabledRef.current = true
+        nativeSpeechRecognitionFallbackRef.current = true
+        setVoiceMessage('Switching to Gemini voice input…')
+        return
+      }
+      nativeSpeechRecognitionDisabledRef.current = true
+      setError(event.error === 'not-allowed' || event.error === 'service-not-allowed'
+        ? 'Allow microphone access for this site, then restart live voice.'
+        : `Live speech recognition failed (${event.error}).`)
+      setVoiceMessage('Live voice input could not continue. Check microphone access and try again.')
+      setLiveAgentStatus('idle')
+    }
+    recognition.onend = () => {
+      if (
+        sessionId !== nativeSpeechRecognitionSessionRef.current
+        || nativeSpeechRecognitionRef.current !== recognition
+      ) return
+      nativeSpeechRecognitionRef.current = null
+      markUserSpeechActivity(false)
+      if (!liveVoiceRef.current || !openRef.current) return
+      if (nativeSpeechRecognitionFallbackRef.current) {
+        nativeSpeechRecognitionFallbackRef.current = false
+        startGeminiSpeechCaptureRef.current?.()
+        return
+      }
+      if (
+        nativeSpeechRecognitionDisabledRef.current
+        || conversationBusyRef.current
+        || turnLockRef.current
+        || speechActiveRef.current
+      ) return
+      setLiveAgentStatus('listening')
+      setVoiceMessage('Listening…')
+      resumeLiveVoice()
+    }
+
+    try {
+      recognition.start()
+      return true
+    } catch (recognitionError) {
+      nativeSpeechRecognitionRef.current = null
+      nativeSpeechRecognitionSessionRef.current += 1
+      if (recognitionError.name === 'NotAllowedError' || recognitionError.name === 'SecurityError') {
+        nativeSpeechRecognitionDisabledRef.current = true
+        setError('Allow microphone access for this site, then restart live voice.')
+        setVoiceMessage('Microphone access is required for live voice.')
+        setLiveAgentStatus('idle')
+        return true
+      }
+      console.warn('Browser speech recognition could not start; using Gemini voice input.', recognitionError)
+      return false
+    }
+  }
+
+  const startLiveVoiceCapture = () => {
+    if (!liveVoiceRef.current || !openRef.current) return
+    if (nativeSpeechRecognitionDisabledRef.current) {
+      if (nativeSpeechRecognitionFallbackRef.current) {
+        nativeSpeechRecognitionFallbackRef.current = false
+        startGeminiSpeechCaptureRef.current?.()
+      }
+      return
+    }
+    if (!startNativeSpeechRecognition()) startGeminiSpeechCaptureRef.current?.()
+  }
+
+  const stopLiveVoiceCapture = () => {
+    stopNativeSpeechRecognition()
+    stopGeminiSpeechCaptureRef.current?.()
+  }
+
   useEffect(() => {
     startGeminiSpeechCaptureRef.current = startGeminiSpeechCapture
     stopGeminiSpeechCaptureRef.current = stopGeminiSpeechCapture
+    startLiveVoiceCaptureRef.current = startLiveVoiceCapture
+    stopLiveVoiceCaptureRef.current = stopLiveVoiceCapture
   })
 
   useEffect(() => {
@@ -696,37 +873,14 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     return () => document.removeEventListener('pointerdown', dismissChatActions)
   }, [activeChatActionId])
 
-  const resumeLiveVoice = () => {
-    if (
-      !liveVoiceRef.current
-      || !openRef.current
-      || turnLockRef.current
-      || conversationBusyRef.current
-      || speechActiveRef.current
-      || geminiSpeechCaptureRef.current.stream
-      || geminiSpeechCaptureRef.current.starting
-    ) return
-    window.setTimeout(() => {
-      if (
-        liveVoiceRef.current
-        && openRef.current
-        && !turnLockRef.current
-        && !conversationBusyRef.current
-        && !speechActiveRef.current
-        && !geminiSpeechCaptureRef.current.stream
-        && !geminiSpeechCaptureRef.current.starting
-      ) {
-        startGeminiSpeechCaptureRef.current?.()
-      }
-    }, 180)
-  }
+  const speechOutputMode = isAdmin || isSeller ? 'gemini' : 'native'
 
-  const speak = (text) => {
+  const speak = (text, mode = speechOutputMode) => {
     if (!voiceEnabledRef.current || !text?.trim()) return
     const replyText = enforceRomanUrduScript(text, speechLanguage).trim()
     if (!replyText) return
     if (speechActiveRef.current) {
-      speechQueueRef.current.push(replyText)
+      speechQueueRef.current.push({ text: replyText, mode })
       speechQueueActiveRef.current = true
       return
     }
@@ -741,12 +895,15 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     const requestId = speechRequestIdRef.current
     const requestController = new AbortController()
     speechFetchControllerRef.current = requestController
-    setVoiceMessage(liveVoiceRef.current ? 'Gemini voice is preparing…' : '')
+    setVoiceMessage(liveVoiceRef.current
+      ? mode === 'native' ? 'Speaking…' : 'Gemini voice is preparing…'
+      : '')
 
     const finishSpeech = (playbackError = '') => {
       if (requestId !== speechRequestIdRef.current || !speechActiveRef.current) return
       speechFetchControllerRef.current = null
       nativeAudioRef.current = null
+      nativeUtteranceRef.current = null
       if (nativeAudioUrlRef.current) URL.revokeObjectURL(nativeAudioUrlRef.current)
       nativeAudioUrlRef.current = ''
       speechActiveRef.current = false
@@ -755,7 +912,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       } else {
         const nextSpeech = speechQueueRef.current.shift()
         if (nextSpeech) {
-          window.setTimeout(() => speakRef.current?.(nextSpeech), 0)
+          window.setTimeout(() => speakRef.current?.(nextSpeech.text, nextSpeech.mode), 0)
           return
         }
         speechQueueActiveRef.current = false
@@ -839,17 +996,65 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
         finishSpeech(speechError.message || 'Gemini voice could not be played. Please try again.')
       }
     }
-    playGeminiAudio()
+
+    const playNativeSpeech = () => {
+      const SpeechSynthesisUtteranceConstructor = window.SpeechSynthesisUtterance
+      const speechSynthesis = window.speechSynthesis
+      if (!SpeechSynthesisUtteranceConstructor || !speechSynthesis) return false
+
+      const utterance = new SpeechSynthesisUtteranceConstructor(replyText)
+      const languagePrefix = language.toLowerCase().split('-')[0]
+      const latinText = Array.from(replyText).every((character) => character.codePointAt(0) <= 0x7f)
+      const voices = speechSynthesis.getVoices()
+      const voice = voices.find(({ lang: voiceLanguage }) => (
+        voiceLanguage.toLowerCase() === language.toLowerCase()
+      )) || voices.find(({ lang: voiceLanguage }) => (
+        voiceLanguage.toLowerCase().startsWith(`${languagePrefix}-`)
+      )) || (languagePrefix === 'ur' && latinText
+        ? voices.find(({ lang: voiceLanguage }) => voiceLanguage.toLowerCase().startsWith('en-'))
+        : null)
+      if (voice) {
+        utterance.voice = voice
+        utterance.lang = voice.lang
+      } else {
+        utterance.lang = languagePrefix === 'ur' && latinText ? 'en-US' : language
+      }
+      utterance.onend = () => finishSpeech()
+      utterance.onerror = (event) => {
+        nativeUtteranceRef.current = null
+        if (requestController.signal.aborted || requestId !== speechRequestIdRef.current) return
+        if (['canceled', 'interrupted'].includes(event.error)) {
+          finishSpeech()
+          return
+        }
+        setVoiceMessage('Switching to Gemini voice…')
+        void playGeminiAudio()
+      }
+      nativeUtteranceRef.current = utterance
+      setIsSpeaking(true)
+      setLiveAgentStatus('speaking')
+      try {
+        speechSynthesis.speak(utterance)
+        return true
+      } catch (speechError) {
+        nativeUtteranceRef.current = null
+        console.warn('Device speech could not start; using Gemini voice.', speechError)
+        return false
+      }
+    }
+
+    if (mode === 'native' && playNativeSpeech()) return
+    void playGeminiAudio()
   }
   const enqueueSpeech = (text) => {
     if (!voiceEnabledRef.current || !text?.trim()) return
     if (speechActiveRef.current || speechQueueActiveRef.current) {
-      speechQueueRef.current.push(text.trim())
+      speechQueueRef.current.push({ text: text.trim(), mode: speechOutputMode })
       speechQueueActiveRef.current = true
       return
     }
     speechQueueActiveRef.current = true
-    speakRef.current?.(text)
+    speakRef.current?.(text, speechOutputMode)
   }
   const queueStreamingSpeech = (text, flush = false) => {
     if (!voiceEnabledRef.current) return
@@ -858,7 +1063,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       flush,
     )
     streamingSpeechBufferRef.current = remainder
-    chunks.forEach(enqueueSpeech)
+    chunks.forEach((chunk) => enqueueSpeech(chunk))
   }
   useEffect(() => {
     speakRef.current = speak
@@ -873,7 +1078,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     window.clearTimeout(chatLongPressTimerRef.current)
     abortControllerRef.current?.abort()
     stopNativeSpeech()
-    stopGeminiSpeechCaptureRef.current?.()
+    stopLiveVoiceCaptureRef.current?.()
   }, [liveVoiceRef])
 
   useEffect(() => {
@@ -1391,17 +1596,19 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       clearSpeechQueue()
       markUserSpeechActivity(false)
       stopNativeSpeech()
-      stopGeminiSpeechCaptureRef.current?.()
+      stopLiveVoiceCaptureRef.current?.()
       setLiveAgentStatus('idle')
       setVoiceMessage('Live voice paused.')
       return
     }
+    nativeSpeechRecognitionDisabledRef.current = false
+    nativeSpeechRecognitionFallbackRef.current = false
     liveVoiceRef.current = true
     setLiveVoice(true)
     setVoiceEnabled(true)
     setLiveAgentStatus('listening')
     setVoiceMessage('Live voice on. Speak naturally; tap again to pause.')
-    startGeminiSpeechCaptureRef.current?.()
+    startLiveVoiceCaptureRef.current?.()
   }
 
   const closeAssistant = () => {
@@ -1418,7 +1625,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     setOpen(false)
     abortControllerRef.current?.abort()
     stopNativeSpeech()
-    stopGeminiSpeechCaptureRef.current?.()
+    stopLiveVoiceCaptureRef.current?.()
   }
 
   const toggleAssistant = (event) => {

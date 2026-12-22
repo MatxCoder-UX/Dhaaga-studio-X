@@ -25,8 +25,8 @@ test('non-speech transcription markers are ignored without filtering normal spee
 
 test('silent or brief noise activity is discarded before transcription', () => {
   assert.equal(hasMeaningfulSpeechActivity(Array(12).fill(0.01)), false)
-  assert.equal(hasMeaningfulSpeechActivity([0.04, 0.04, 0.04]), false)
-  assert.equal(hasMeaningfulSpeechActivity(Array(6).fill(0.04)), true)
+  assert.equal(hasMeaningfulSpeechActivity([0.025, 0.025, 0.025]), false)
+  assert.equal(hasMeaningfulSpeechActivity(Array(6).fill(0.025)), true)
 })
 
 test('speech chunking exposes complete sentences before the stream is finished', () => {
@@ -36,4 +36,13 @@ test('speech chunking exposes complete sentences before the stream is finished',
     chunks: ['Yeh abhi'],
     remainder: '',
   })
+})
+
+test('speech chunking starts a long unfinished reply before the model finishes', () => {
+  const partialReply = 'word '.repeat(20)
+  const result = extractSpeechChunks(partialReply, false)
+
+  assert.equal(result.chunks.length, 1)
+  assert.ok(result.chunks[0].length <= 80)
+  assert.ok(result.remainder.length > 0)
 })

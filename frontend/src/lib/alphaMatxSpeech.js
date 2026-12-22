@@ -11,7 +11,7 @@ export const isNonSpeechTranscript = (text) => {
   return ['noise', 'silence', 'inaudible', 'unintelligible', 'no speech'].includes(transcript)
 }
 
-export const VOICE_ACTIVITY_THRESHOLD = 0.035
+export const VOICE_ACTIVITY_THRESHOLD = 0.02
 
 export const hasMeaningfulSpeechActivity = (levels) => (
   levels.filter((level) => Number.isFinite(level) && level >= VOICE_ACTIVITY_THRESHOLD).length >= 6
@@ -29,9 +29,9 @@ export const extractSpeechChunks = (text, flush = false) => {
   }
 
   let remainder = text.slice(start).trimStart()
-  if (!flush && remainder.length >= 180) {
-    const boundary = remainder.lastIndexOf(' ', 180)
-    if (boundary >= 80) {
+  if (!flush && remainder.length >= 80) {
+    const boundary = remainder.lastIndexOf(' ', 80)
+    if (boundary >= 40) {
       chunks.push(remainder.slice(0, boundary).trim())
       remainder = remainder.slice(boundary + 1).trimStart()
     }
