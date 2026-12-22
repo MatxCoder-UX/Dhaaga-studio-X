@@ -64,6 +64,7 @@ const productSchema = new mongoose.Schema(
     rating: { type: Number, default: 4.8, min: 0, max: 5 },
     isActive: { type: Boolean, default: true },
     isFeatured: { type: Boolean, default: false },
+    isDemoProduct: { type: Boolean, default: false },
     catalogImageVersion: { type: Number, default: 0, select: false },
   },
   { timestamps: true },

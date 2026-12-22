@@ -13,6 +13,7 @@ const ProductCard = ({
   onBuyNow,
   now,
   showDetails = false,
+  showSalesCount = false,
   animationIndex = 0,
 }) => {
   const navigate = useNavigate()
@@ -76,6 +77,8 @@ const ProductCard = ({
       <div className={showDetails ? 'product-card-info wishlist-card-info' : 'product-card-info'}>
         {showDetails && <div className="product-meta"><span>{product.category}</span><span className="rating"><Star size={13} fill="currentColor" /> {product.rating?.toFixed(1) || '4.8'}</span></div>}
         <Link className="product-name" to={`/products/${product.slug}`}>{product.name}</Link>
+        {product.isDemoProduct && <span className="product-demo-label">Demo listing · details and stock are examples</span>}
+        {showSalesCount && <span className="product-sales-count">{Number(product.unitsSold || 0).toLocaleString()} sold</span>}
         {showDetails && product.brand && <span className="product-card-brand">{product.brand}</span>}
         {showDetails && <p className="product-card-description">{product.description}</p>}
         {showDetails && (

@@ -3,10 +3,23 @@ import test from 'node:test'
 import productDepartments from '../data/productDepartments.js'
 import departmentStarterProducts from '../data/departmentStarterProducts.js'
 
-test('the store has ten departments with six unique subcategories each', () => {
-  assert.equal(productDepartments.length, 10)
-  assert.equal(new Set(productDepartments.map(({ slug }) => slug)).size, 10)
-  assert.deepEqual(productDepartments.map(({ slug }) => slug), [
+test('the store includes Daraz departments and preserves its original departments', () => {
+  assert.equal(productDepartments.length, 21)
+  assert.equal(new Set(productDepartments.map(({ slug }) => slug)).size, 21)
+  assert.deepEqual(productDepartments.slice(0, 11).map(({ slug }) => slug), [
+    'electronics-devices',
+    'electronic-accessories',
+    'fashion',
+    'health-beauty',
+    'home-lifestyle',
+    'tv-home-appliances',
+    'groceries-pets',
+    'mother-baby',
+    'sports-outdoors',
+    'automotive-motorbike',
+    'media-music-books',
+  ])
+  assert.deepEqual(productDepartments.slice(11).map(({ slug }) => slug), [
     'menswear',
     'womenswear',
     'kids',

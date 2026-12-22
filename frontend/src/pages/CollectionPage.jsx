@@ -54,6 +54,12 @@ const collections = {
     description: 'A curated selection of clothing and accessories loved by our store team.',
     onlyFeatured: true,
   },
+  'top-selling': {
+    title: 'Top Selling',
+    eyebrow: 'Loved by our customers',
+    description: 'The products customers have ordered most, ranked by completed and confirmed orders.',
+    onlyTopSelling: true,
+  },
 }
 
 const collectionTags = [
@@ -111,9 +117,12 @@ const CollectionPage = ({ featuredType }) => {
           eyebrow={collection.eyebrow}
           heading="Choose your collection."
           description={collection.description}
-          showPriceFilter={!collection.onlyHotSale && !collection.onlyFeatured}
+          showPriceFilter={!collection.onlyHotSale && !collection.onlyFeatured && !collection.onlyTopSelling}
+          showSort={!collection.onlyTopSelling}
           onlyHotSale={collection.onlyHotSale}
           onlyFeatured={collection.onlyFeatured}
+          onlyTopSelling={collection.onlyTopSelling}
+          showSalesCount={collection.onlyTopSelling}
         />
       </main>
     </StoreLayout>

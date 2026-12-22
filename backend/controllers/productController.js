@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
+import Order from '../models/Order.js';
 import productDepartments from '../data/productDepartments.js';
 import { getApprovedProductDepartments } from '../services/productCategories.js';
 import { createProductSaleHistoryEntry, recordProductSaleChange } from '../services/productSales.js';
@@ -290,9 +291,66 @@ export const getProducts = async (req, res, next) => {
     const sort = sortMap[req.query.sort] || sortMap.featured;
     const products = await Product.find(filter)
       .sort(sort)
-      .select('name slug description seoTitle seoDescription tags department category brand imageUrl price compareAtPrice isHotSale saleDiscountPercent saleStartsAt saleEndsAt stock rating isFeatured createdAt sizes colors.name colors.isAvailable')
+      .select('name slug description seoTitle seoDescription tags department category brand imageUrl price compareAtPrice isHotSale saleDiscountPercent saleStartsAt saleEndsAt stock rating isFeatured createdAt sizes colors.name colors.isAvailable isDemoProduct')
       .lean();
     return res.status(200).json(products);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getTopSellingProducts = async (_req, res, next) => {
+  try {
+    const sales = await Order.aggregate([
+      {
+        $match: {
+          status: { $in: ['confirmed', 'processing', 'shipped', 'delivered'] },
+          paymentStatus: { $ne: 'failed' },
+        },
+      },
+      { $unwind: '$items' },
+      {
+        $group: {
+          _id: '$items.product',
+          unitsSold: { $sum: '$items.quantity' },
+        },
+      },
+      {
+        $lookup: {
+          from: Product.collection.name,
+          localField: '_id',
+          foreignField: '_id',
+          as: 'product',
+        },
+      },
+      { $unwind: '$product' },
+      {
+        $match: {
+          'product.isActive': true,
+          'product.approvalStatus': 'approved',
+        },
+      },
+      { $sort: { unitsSold: -1, _id: 1 } },
+      { $limit: 24 },
+      { $project: { _id: 1, unitsSold: 1 } },
+    ]);
+
+    if (!sales.length) return res.status(200).json([]);
+
+    const products = await Product.find({
+      _id: { $in: sales.map(({ _id }) => _id) },
+      isActive: true,
+      approvalStatus: 'approved',
+    })
+      .select('name slug description department category brand imageUrl price compareAtPrice isHotSale saleDiscountPercent saleStartsAt saleEndsAt stock rating isFeatured createdAt sizes colors.name colors.isAvailable isDemoProduct')
+      .lean();
+    const productById = new Map(products.map((product) => [product._id.toString(), product]));
+    const topSellingProducts = sales.flatMap(({ _id, unitsSold }) => {
+      const product = productById.get(_id.toString());
+      return product ? [{ ...product, unitsSold }] : [];
+    });
+
+    return res.status(200).json(topSellingProducts);
   } catch (error) {
     return next(error);
   }

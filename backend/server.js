@@ -23,13 +23,14 @@ import legacyProductCategories from './data/legacyProductCategories.js';
 import seedProducts from './data/seedProducts.js';
 import catalogProducts from './data/catalogProducts.js';
 import departmentStarterProducts from './data/departmentStarterProducts.js';
+import demoCatalogProducts from './data/demoCatalogProducts.js';
 import connectDatabase from './config/database.js';
 import { handleSafepayWebhook, releaseExpiredSafepayOrders } from './controllers/orderController.js';
 import { uploadDirectory } from './middleware/imageUpload.js';
 
 dotenv.config({ path: fileURLToPath(new URL('./.env', import.meta.url)) });
 
-const allSeedProducts = [...seedProducts, ...catalogProducts, ...departmentStarterProducts];
+const allSeedProducts = [...seedProducts, ...catalogProducts, ...departmentStarterProducts, ...demoCatalogProducts];
 
 const app = express();
 const port = Number(process.env.PORT) || 5000;

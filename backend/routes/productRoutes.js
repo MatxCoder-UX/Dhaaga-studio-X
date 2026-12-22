@@ -6,6 +6,7 @@ import {
   getProductCategories,
   getProductBySlug,
   getProducts,
+  getTopSellingProducts,
   reviewSellerProduct,
   updateProduct,
   uploadProductImage,
@@ -34,6 +35,7 @@ import {
 const router = Router();
 
 router.get('/categories', getProductCategories);
+router.get('/top-selling', getTopSellingProducts);
 router.get('/', getProducts);
 router.get('/seller/dashboard', requireAuth, requireSeller, getSellerDashboard);
 router.get('/seller/purchases', requireAuth, requireSeller, getSupplierPurchases);

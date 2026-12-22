@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Check, ChevronDown, Search, SlidersHorizontal } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { formatPrice, getProducts } from '../lib/api'
+import { formatPrice, getProducts, getTopSellingProducts } from '../lib/api'
 import { getSalePrice, isSaleActive, useSaleClock } from '../lib/sales'
 import { getPaginationItems } from '../lib/pagination'
 import ProductCard from './ProductCard'
@@ -22,8 +22,11 @@ const ProductGrid = ({
   description = 'Comfortable fits, wearable colours and easy everyday essentials, thoughtfully selected for your wardrobe.',
   showCategoryFilters = true,
   showPriceFilter = false,
+  showSort = true,
   onlyHotSale = false,
   onlyFeatured = false,
+  onlyTopSelling = false,
+  showSalesCount = false,
   maxProducts,
   hideWhenEmpty = false,
   viewAllPath,
@@ -47,7 +50,8 @@ const ProductGrid = ({
 
   useEffect(() => {
     let active = true
-    getProducts()
+    const productRequest = onlyTopSelling ? getTopSellingProducts() : getProducts()
+    productRequest
       .then((items) => {
         if (active) setProducts(items)
       })
@@ -61,7 +65,7 @@ const ProductGrid = ({
         if (active) setIsLoading(false)
       })
     return () => { active = false }
-  }, [])
+  }, [onlyTopSelling])
 
   const categories = useMemo(
     () => [
@@ -97,7 +101,9 @@ const ProductGrid = ({
         || `${product.name} ${product.description} ${product.department} ${product.category} ${product.brand}`.toLowerCase().includes(normalizedSearch)
       return inCollection && matchesCategory && matchesPrice && matchesSale && matchesFeatured && matchesSearch
     })
-    if (onlyHotSale || onlyFeatured) {
+    if (onlyTopSelling) {
+      filtered.sort((a, b) => (b.unitsSold || 0) - (a.unitsSold || 0))
+    } else if (onlyHotSale || onlyFeatured) {
       filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0) || new Date(b.createdAt) - new Date(a.createdAt))
     } else {
       if (sort === 'price-low') filtered.sort((a, b) => getSalePrice(a, saleNow) - getSalePrice(b, saleNow))
@@ -106,7 +112,7 @@ const ProductGrid = ({
       if (sort === 'featured') filtered.sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured))
     }
     return maxProducts ? filtered.slice(0, maxProducts) : filtered
-  }, [allowedCategories, category, departmentSlug, maxProducts, minimumPrice, onlyFeatured, onlyHotSale, products, saleNow, search, showPriceFilter, sort])
+  }, [allowedCategories, category, departmentSlug, maxProducts, minimumPrice, onlyFeatured, onlyHotSale, onlyTopSelling, products, saleNow, search, showPriceFilter, sort])
 
   const pageCount = Math.ceil(visibleProducts.length / pageSize)
   const currentPage = Math.min(page, Math.max(1, pageCount))
@@ -175,47 +181,49 @@ const ProductGrid = ({
             <Search size={16} />
             <input value={search} onChange={updateSearch} placeholder="Find a piece" aria-label="Search collection" />
           </label>
-          <div
-            className={`sort-control sort-control-custom${sortOpen ? ' is-open' : ''}`}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setSortOpen(false)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setSortOpen(false)
-            }}
-          >
-            <button
-              className="sort-trigger"
-              type="button"
-              aria-label={`Sort products: ${sortOptions.find((option) => option.value === sort)?.label}`}
-              aria-haspopup="listbox"
-              aria-expanded={sortOpen}
-              aria-controls={`${sectionId}-sort-options`}
-              onClick={() => setSortOpen((open) => !open)}
+          {showSort && (
+            <div
+              className={`sort-control sort-control-custom${sortOpen ? ' is-open' : ''}`}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setSortOpen(false)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setSortOpen(false)
+              }}
             >
-              <span>{sortOptions.find((option) => option.value === sort)?.label}</span>
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-            <div className="sort-options" id={`${sectionId}-sort-options`} role="listbox" aria-label="Sort products">
-              {sortOptions.map((option) => (
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={sort === option.value}
-                  className={sort === option.value ? 'sort-option selected' : 'sort-option'}
-                  key={option.value}
-                  onClick={() => {
-                    setSort(option.value)
-                    setPage(1)
-                    setSortOpen(false)
-                  }}
-                >
-                  {option.label}
-                  {sort === option.value && <Check size={14} aria-hidden="true" />}
-                </button>
-              ))}
+              <button
+                className="sort-trigger"
+                type="button"
+                aria-label={`Sort products: ${sortOptions.find((option) => option.value === sort)?.label}`}
+                aria-haspopup="listbox"
+                aria-expanded={sortOpen}
+                aria-controls={`${sectionId}-sort-options`}
+                onClick={() => setSortOpen((open) => !open)}
+              >
+                <span>{sortOptions.find((option) => option.value === sort)?.label}</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+              <div className="sort-options" id={`${sectionId}-sort-options`} role="listbox" aria-label="Sort products">
+                {sortOptions.map((option) => (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={sort === option.value}
+                    className={sort === option.value ? 'sort-option selected' : 'sort-option'}
+                    key={option.value}
+                    onClick={() => {
+                      setSort(option.value)
+                      setPage(1)
+                      setSortOpen(false)
+                    }}
+                  >
+                    {option.label}
+                    {sort === option.value && <Check size={14} aria-hidden="true" />}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -234,6 +242,7 @@ const ProductGrid = ({
               product={product}
               onBuyNow={onBuyNow}
               now={saleNow}
+              showSalesCount={showSalesCount}
               animationIndex={index}
             />
           ))}

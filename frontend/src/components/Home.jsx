@@ -240,6 +240,21 @@ const Home = () => {
           )}
         </section>
 
+        <ProductGrid
+          onBuyNow={handleBuyNow}
+          eyebrow="Customer favourites"
+          heading="Top Selling"
+          description="The products customers have ordered most, ranked by completed and confirmed sales."
+          showCategoryFilters={false}
+          onlyTopSelling
+          showSalesCount
+          maxProducts={6}
+          viewAllPath="/top-selling"
+          sectionId="top-selling"
+          emptyTitle="Your next favourite is on its way"
+          emptyDescription="Top sellers will appear here as soon as customers complete their orders."
+        />
+
         <section className="promise-strip" aria-label="Our promises">
           <div><Leaf size={19} /><span>Thoughtfully selected finds</span></div>
           <div><PackageCheck size={19} /><span>Cash on delivery</span></div>

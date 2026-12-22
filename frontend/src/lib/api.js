@@ -39,6 +39,8 @@ export const getProducts = () => {
   return pendingProductsRequest
 }
 
+export const getTopSellingProducts = () => apiRequest('/products/top-selling')
+
 let pendingProductCategoriesRequest
 
 export const getProductCategories = () => {

@@ -171,6 +171,7 @@ const App = () => (
               <Route path="/collections/:slug" element={<CollectionPage />} />
               <Route path="/hot-sale" element={<CollectionPage featuredType="hot-sale" />} />
               <Route path="/most-recommended" element={<CollectionPage featuredType="most-recommended" />} />
+              <Route path="/top-selling" element={<CollectionPage featuredType="top-selling" />} />
               <Route path="/contact" element={<Contact />} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/guides" element={<GuidesPage />} />
