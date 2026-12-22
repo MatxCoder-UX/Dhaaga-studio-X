@@ -256,8 +256,6 @@ body { background: var(--paper); color: var(--ink); }
 .sort-option.selected { background: #f1eadb; color: #725719; }
 .sort-option.selected svg { color: #a77c27; }
 .product-grid { --product-grid-column-gap: 22px; gap: 34px var(--product-grid-column-gap); }
-.product-grid-collection .product-card-info { order: -1; }
-.product-grid-collection .product-image-link { order: 1; }
 .product-demo-label {
   display: block;
   color: #8b6b32;

@@ -16,7 +16,7 @@ const heroSlides = [
   {
     image: 'photo-1529139574466-a303027c1d8b',
     eyebrow: 'The Dhaaga edit · Made in Pakistan',
-    heading: <>The art of<br /><em>effortless</em><br />fashion.</>,
+    heading: <>The art of<br /><em>effortless</em> fashion.</>,
     description: 'Easy-to-wear fashion and everyday finds, thoughtfully selected to make getting dressed feel effortless.',
     caption: 'A little more you, every day.',
     link: '#shop',
@@ -43,7 +43,7 @@ const heroSlides = [
   {
     image: 'photo-1523398002811-999ca8dec234',
     eyebrow: 'Limited-time offers',
-    heading: <>Good finds.<br /><em>Better</em><br />prices.</>,
+    heading: <>Good finds.<br /><em>Better</em> prices.</>,
     description: 'Shop selected styles at special prices while these limited-time offers are here.',
     caption: 'A little more style for less.',
     link: '/hot-sale',
