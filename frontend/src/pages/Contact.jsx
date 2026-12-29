@@ -80,7 +80,8 @@ const Contact = () => {
     <StoreLayout>
       <SeoMetadata
         title="Contact Dhaaga Studio | Customer Support in Pakistan"
-        description="Contact Dhaaga Studio for help with clothing, product details, delivery and orders in Pakistan."
+        description="Contact Dhaaga Studio for help with clothing, product details, delivery, returns and orders in Pakistan."
+        keywords="Dhaaga Studio contact, customer support Pakistan, clothing help, order support Pakistan, delivery support"
       />
       {isLoading && <AppLoader label="Loading contact details" />}
       <main className="contact-page">

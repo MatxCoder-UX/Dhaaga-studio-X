@@ -74,6 +74,41 @@ const Checkout = () => {
   const inventoryLoaded = !isLoading && result.key === requestKey && !result.error
 
   useEffect(() => {
+    const handleAssistantFill = (event) => {
+      const limits = { fullName: 100, phone: 30, address: 300, city: 80, postalCode: 20 }
+      const source = event.detail?.fields
+      const fields = source && typeof source === 'object'
+        ? Object.fromEntries(Object.entries(limits).flatMap(([key, maxLength]) => {
+          const value = typeof source[key] === 'string' ? source[key].trim().slice(0, maxLength) : ''
+          return value ? [[key, value]] : []
+        }))
+        : {}
+      const appliedFields = Object.keys(fields)
+      if (appliedFields.length) setForm((current) => ({ ...current, ...fields }))
+      const resultingForm = { ...form, ...fields }
+      window.requestAnimationFrame(() => {
+        const inputs = document.querySelectorAll('#checkout-shipping input')
+        const actualState = {
+          fullName: inputs[0]?.value || resultingForm.fullName,
+          phone: inputs[1]?.value || resultingForm.phone,
+          address: document.querySelector('[autocomplete="street-address"]')?.value || resultingForm.address,
+          city: document.querySelector('[autocomplete="address-level2"]')?.value || resultingForm.city,
+          postalCode: document.querySelector('[autocomplete="postal-code"]')?.value || resultingForm.postalCode,
+        }
+        event.detail?.respond?.({
+          applied: appliedFields.length > 0,
+          fields: appliedFields,
+          resultingState: actualState,
+        })
+      })
+    }
+    window.addEventListener('alpha-matx-fill-checkout', handleAssistantFill)
+    return () => {
+      window.removeEventListener('alpha-matx-fill-checkout', handleAssistantFill)
+    }
+  }, [form])
+
+  useEffect(() => {
     const controller = new AbortController()
     if (cartMode) {
       if (!cartItems.length) return () => controller.abort()
@@ -141,6 +176,28 @@ const Checkout = () => {
     && !result.error
     && !isLoading
     && (!['easypaisa_transfer', 'jazzcash_transfer', 'bank_transfer'].includes(paymentMethod) || Boolean(paymentSlipUrl))
+  useEffect(() => {
+    const handleAssistantReview = (event) => {
+      const resultingState = {
+        shippingAddress: form,
+        items: lines.map(({ product, quantity: itemQuantity, size, color }) => ({
+          name: product.name,
+          quantity: itemQuantity,
+          size: size || '',
+          color: color?.name || '',
+          unitPrice: getSalePrice(product, saleNow),
+        })),
+        subtotal,
+        deliveryFee,
+        total: orderTotal,
+        canPlaceOrder,
+        orderSubmitted: false,
+      }
+      event.detail?.respond?.({ success: true, resultingState })
+    }
+    window.addEventListener('alpha-matx-review-checkout', handleAssistantReview)
+    return () => window.removeEventListener('alpha-matx-review-checkout', handleAssistantReview)
+  }, [canPlaceOrder, deliveryFee, form, lines, orderTotal, saleNow, subtotal])
   const resultError = result.key === requestKey ? result.error : ''
   const applicableCoupons = availableCoupons.filter((coupon) => (
     !coupon.productIds?.length || lines.some(({ product }) => coupon.productIds.includes(product._id))
@@ -353,7 +410,7 @@ const Checkout = () => {
             <form className="checkout-form" onSubmit={submitOrder}>
               <h2>Where should we deliver?</h2>
               <div className="delivery-details-grid">
-                <section className="delivery-form-section">
+                <section className="delivery-form-section" id="checkout-shipping">
                   <header><span>01</span><div><strong>Contact information</strong><small>Who should receive this parcel?</small></div></header>
                   <div className="form-stack delivery-fields">
                     <label>Full name<input required autoComplete="name" value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} /></label>

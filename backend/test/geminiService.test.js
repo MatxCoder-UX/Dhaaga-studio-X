@@ -92,14 +92,14 @@ test('Gemini rate limits fall back to the configured low-latency model', async (
   assert.deepEqual(result.data, { reply: 'ready' });
 });
 
-test('Gemini streaming returns text deltas and the final structured JSON', async () => {
+test('Gemini streaming returns SDK text deltas and the final structured JSON', async () => {
   const deltas = [];
   const client = {
-    interactions: {
-      async create() {
+    models: {
+      async generateContentStream() {
         return (async function* () {
-          yield { event_type: 'step.delta', delta: { type: 'text', text: '{"reply":"' } };
-          yield { event_type: 'step.delta', delta: { type: 'text', text: 'Haan, main ready hoon","intent":"general"}' } };
+          yield { text: '{"reply":"' };
+          yield { text: 'Haan, main ready hoon","intent":"general"}' };
         })();
       },
     },
@@ -200,19 +200,13 @@ test('Gemini native speech rejects unsupported voices and missing audio', async 
   );
 });
 
-test('Gemini streaming uses the direct SDK low-latency model before interactions', async () => {
+test('Gemini streaming uses the configured primary model directly', async () => {
   const deltas = [];
   const client = {
-    interactions: {
-      async create() {
-        const error = new Error('Interactions unavailable');
-        error.status = 503;
-        throw error;
-      },
-    },
     models: {
-      async generateContent() {
-        return { text: '{"reply":"Live fallback ready","intent":"general"}' };
+      async *generateContentStream({ model }) {
+        assert.equal(model, GEMINI_PRIMARY_MODEL);
+        yield { text: '{"reply":"Streaming ready","intent":"general"}' };
       },
     },
   };
@@ -225,26 +219,25 @@ test('Gemini streaming uses the direct SDK low-latency model before interactions
     onText: (_delta, accumulated) => deltas.push(accumulated),
   });
 
-  assert.equal(result.model, GEMINI_FALLBACK_MODEL);
-  assert.equal(result.data.reply, 'Live fallback ready');
+  assert.equal(result.model, GEMINI_PRIMARY_MODEL);
+  assert.equal(result.data.reply, 'Streaming ready');
   assert.equal(deltas.length, 1);
 });
 
-test('Gemini streaming emits SDK text chunks and falls back on low-latency model quota', async () => {
+test('Gemini streaming retries one transient primary-model failure once', async () => {
   const requestedModels = [];
   const deltas = [];
   const client = {
     models: {
       async generateContentStream({ model }) {
         requestedModels.push(model);
-        if (model === GEMINI_FALLBACK_MODEL) {
+        if (model === GEMINI_PRIMARY_MODEL) {
           const error = new Error('Rate limited');
           error.status = 429;
           throw error;
         }
         return (async function* () {
-          yield { text: '{"reply":"Hi, ' };
-          yield { text: 'welcome!","intent":"general"}' };
+          yield { text: '{"reply":"Ready","intent":"general"}' };
         })();
       },
     },
@@ -258,13 +251,10 @@ test('Gemini streaming emits SDK text chunks and falls back on low-latency model
     onText: (delta, accumulated) => deltas.push({ delta, accumulated }),
   });
 
-  assert.deepEqual(requestedModels, [GEMINI_FALLBACK_MODEL, GEMINI_PRIMARY_MODEL]);
-  assert.deepEqual(deltas.map(({ delta }) => delta), [
-    '{"reply":"Hi, ',
-    'welcome!","intent":"general"}',
-  ]);
-  assert.equal(result.data.reply, 'Hi, welcome!');
-  assert.equal(result.data.intent, 'general');
+  assert.deepEqual(requestedModels, [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL]);
+  assert.equal(result.model, GEMINI_FALLBACK_MODEL);
+  assert.equal(result.data.reply, 'Ready');
+  assert.equal(deltas.length, 1);
 });
 
 test('Gemini speech transcription sends audio to the low-latency model and preserves its transcript', async () => {
@@ -285,20 +275,20 @@ test('Gemini speech transcription sends audio to the low-latency model and prese
   });
 
   assert.equal(transcript, 'Can you help me?');
-  assert.equal(request.value.model, GEMINI_FALLBACK_MODEL);
+  assert.equal(request.value.model, GEMINI_PRIMARY_MODEL);
   assert.deepEqual(request.value.contents[0].parts[1], {
     inlineData: { mimeType: 'audio/webm', data: 'AQIDBA==' },
   });
   assert.ok(request.options.signal instanceof AbortSignal);
 });
 
-test('Gemini speech transcription tries the primary model when the low-latency model fails', async () => {
+test('Gemini speech transcription falls back once when the primary model fails', async () => {
   const requestedModels = [];
   const client = {
     models: {
       async generateContent({ model }) {
         requestedModels.push(model);
-        if (model === GEMINI_FALLBACK_MODEL) throw new Error('Unavailable');
+        if (model === GEMINI_PRIMARY_MODEL) throw new Error('Unavailable');
         return { text: 'Salam.' };
       },
     },
@@ -310,7 +300,7 @@ test('Gemini speech transcription tries the primary model when the low-latency m
     client,
   });
 
-  assert.deepEqual(requestedModels, [GEMINI_FALLBACK_MODEL, GEMINI_PRIMARY_MODEL]);
+  assert.deepEqual(requestedModels, [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL]);
   assert.equal(transcript, 'Salam.');
 });
 
@@ -333,7 +323,7 @@ test('Gemini payment slip vision validates a data URL without auto-confirming', 
     client,
   });
 
-  assert.equal(request.model, 'gemini-4-neon');
+  assert.equal(request.model, GEMINI_PRIMARY_MODEL);
   assert.equal(request.contents[0].parts[1].inlineData.mimeType, 'image/png');
   assert.deepEqual(result, {
     amountText: 'PKR 2,500',

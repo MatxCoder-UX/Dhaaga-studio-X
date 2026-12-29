@@ -1,10 +1,10 @@
 import { GoogleGenAI } from '@google/genai';
 
-export const GEMINI_PRIMARY_MODEL = 'gemini-4-neon';
-export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 export const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 export const GEMINI_TTS_VOICES = ['Aoede', 'Charon', 'Fenrir', 'Kore', 'Puck'];
-const MODEL_TIMEOUT_MS = 8_000;
+const MODEL_TIMEOUT_MS = 5_500;
 
 export class GeminiConfigurationError extends Error {
   constructor() {
@@ -164,169 +164,77 @@ export const generateStreamingResponse = async ({
   timeoutMs = MODEL_TIMEOUT_MS,
   client: injectedClient,
   apiKey = process.env.GEMINI_API_KEY,
+  signal,
 }) => {
   if (!injectedClient && !apiKey) throw new GeminiConfigurationError();
   const client = injectedClient || new GoogleGenAI({ apiKey });
-  const models = [GEMINI_FALLBACK_MODEL, GEMINI_PRIMARY_MODEL];
-
-  if (client.models?.generateContentStream) {
-    for (const model of models) {
-      const controller = new AbortController();
-      let timedOut = false;
-      const timeoutId = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, timeoutMs);
-      let accumulated = '';
-      try {
-        const stream = await client.models.generateContentStream({
-          model,
-          contents: `${systemInstruction}\n\nInput: ${input}\n\nReturn JSON only.`,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: schema,
-            maxOutputTokens: generationConfig.max_output_tokens,
-          },
-        }, { signal: controller.signal });
-        for await (const chunk of stream) {
-          const delta = chunk.text || '';
-          if (!delta) continue;
-          accumulated += delta;
-          onText?.(delta, accumulated);
-        }
-        if (!accumulated.trim()) throw new GeminiResponseError('Gemini returned an empty response.');
-        const jsonMatch = accumulated.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) throw new GeminiResponseError('Gemini returned an invalid structured response.');
-        const data = JSON.parse(jsonMatch[0]);
-        return { data: { ...data, intent: data.intent || 'general' }, model };
-      } catch (error) {
-        if (timedOut) {
-          const timeoutError = new Error('Gemini request timed out.');
-          timeoutError.name = 'TimeoutError';
-          if (accumulated) throw timeoutError;
-          if (model === models[0]) continue;
-          break;
-        }
-        if (error?.code === 'GEMINI_INVALID_RESPONSE') throw error;
-        if (accumulated) throw error;
-        if (model === models[0]) continue;
-        if (isRetryableModelError(error)) break;
-        throw error;
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
+  if (!client.models?.generateContentStream) {
+    throw new TypeError('The Gemini client does not support streaming responses.');
   }
 
-  if (client.models?.generateContent) {
-    for (const model of models) {
-      try {
-        const response = await client.models.generateContent({
-          model,
-          contents: `${systemInstruction}\n\nInput: ${input}\n\nReturn JSON only.`,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: schema,
-            maxOutputTokens: generationConfig.max_output_tokens,
-          },
-        });
-        const text = response.text?.trim();
-        if (!text) throw new GeminiResponseError('Gemini returned an empty response.');
-        const jsonMatch = text.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) throw new GeminiResponseError('Gemini returned an invalid structured response.');
-        const data = JSON.parse(jsonMatch[0]);
-        if (typeof data.reply === 'string' && data.reply) onText?.(data.reply, JSON.stringify(data));
-        return { data: { ...data, intent: data.intent || 'general' }, model };
-      } catch (error) {
-        if (model === models[0] && isRetryableModelError(error)) continue;
-        if (error?.code === 'GEMINI_INVALID_RESPONSE') throw error;
-      }
-    }
-  }
-
-  for (let index = 0; index < models.length; index += 1) {
+  const models = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL];
+  for (const [modelIndex, model] of models.entries()) {
+    const controller = new AbortController();
+    const abortFromRequest = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener('abort', abortFromRequest, { once: true });
+    let timedOut = false;
     let accumulated = '';
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
     try {
-      const controller = new AbortController();
-      let timedOut = false;
-      const timeoutId = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, timeoutMs);
-
-      try {
-        const stream = await client.interactions.create({
-          model: models[index],
-          input,
-          system_instruction: systemInstruction,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema,
-          },
-          generation_config: generationConfig,
-          store: false,
-          stream: true,
-        }, { signal: controller.signal });
-
-        for await (const event of stream) {
-          if (event.event_type === 'step.delta' && event.delta?.type === 'text') {
-            accumulated += event.delta.text;
-            onText?.(event.delta.text, accumulated);
-          }
-        }
-      } catch (error) {
-        if (timedOut) {
-          const timeoutError = new Error('Gemini request timed out.');
-          timeoutError.name = 'TimeoutError';
-          throw timeoutError;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timeoutId);
-      }
-
-      try {
-        return { data: JSON.parse(accumulated), model: models[index] };
-      } catch {
-        throw new GeminiResponseError('Gemini returned an invalid structured response.');
-      }
-    } catch (error) {
-      if (index === 0 && isRetryableModelError(error)) continue;
-      if (index === models.length - 1 && isRetryableModelError(error)) break;
-      throw error;
-    }
-  }
-
-  if (client.models?.generateContent) {
-    try {
-      const response = await client.models.generateContent({
-        model: GEMINI_FALLBACK_MODEL,
-        contents: `${systemInstruction}\n\nInput: ${input}\n\nReturn JSON only.`,
+      const stream = await client.models.generateContentStream({
+        model,
+        contents: `Input: ${input}\n\nReturn JSON only.`,
         config: {
+          abortSignal: controller.signal,
+          systemInstruction,
           responseMimeType: 'application/json',
           responseSchema: schema,
           maxOutputTokens: generationConfig.max_output_tokens,
+          thinkingConfig: { thinkingLevel: 'low' },
         },
       });
-      const text = response.text?.trim();
-      if (!text) throw new GeminiResponseError('Gemini returned an empty response.');
-      const jsonMatch = text.match(/\{[\s\S]*\}/);
+
+      for await (const chunk of stream) {
+        const delta = chunk.text || '';
+        if (!delta) continue;
+        accumulated += delta;
+        onText?.(delta, accumulated);
+      }
+
+      if (!accumulated.trim()) throw new GeminiResponseError('Gemini returned an empty response.');
+      const jsonMatch = accumulated.match(/\{[\s\S]*\}/);
       if (!jsonMatch) throw new GeminiResponseError('Gemini returned an invalid structured response.');
+
       let data;
       try {
         data = JSON.parse(jsonMatch[0]);
       } catch {
         throw new GeminiResponseError('Gemini returned an invalid structured response.');
       }
-      if (typeof data.reply === 'string' && data.reply) onText?.(data.reply, JSON.stringify(data));
-      return { data: { ...data, intent: data.intent || 'general' }, model: GEMINI_FALLBACK_MODEL };
+      return { data: { ...data, intent: data.intent || 'general' }, model };
     } catch (error) {
-      if (error?.code === 'GEMINI_INVALID_RESPONSE') throw error;
+      if (signal?.aborted) throw error;
+      if (
+        modelIndex < models.length - 1
+        && !accumulated
+        && (timedOut || isRetryableModelError(error))
+      ) continue;
+      if (timedOut) {
+        const timeoutError = new Error('Gemini request timed out.');
+        timeoutError.name = 'TimeoutError';
+        throw timeoutError;
+      }
       throw error;
+    } finally {
+      clearTimeout(timeoutId);
+      signal?.removeEventListener('abort', abortFromRequest);
     }
   }
-
   throw new Error('Gemini models are temporarily unavailable.');
 };
 
@@ -386,7 +294,7 @@ export const transcribeSpeechAudio = async ({
 }) => {
   if (!injectedClient && !apiKey) throw new GeminiConfigurationError();
   const client = injectedClient || new GoogleGenAI({ apiKey });
-  const models = [GEMINI_FALLBACK_MODEL, GEMINI_PRIMARY_MODEL];
+  const models = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL];
 
   for (let index = 0; index < models.length; index += 1) {
     const controller = new AbortController();

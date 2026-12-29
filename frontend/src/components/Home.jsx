@@ -159,7 +159,8 @@ const Home = () => {
     <StoreLayout>
       <SeoMetadata
         title="Dhaaga Studio Pakistan | Everyday Fashion & Essentials"
-        description="Shop everyday fashion, clothing, shoes, accessories and home essentials online in Pakistan at Dhaaga Studio."
+        description="Shop everyday fashion, clothing, shoes, accessories and home essentials online in Pakistan with cash on delivery at Dhaaga Studio."
+        keywords="Dhaaga Studio, online fashion Pakistan, men's wear Pakistan, women's fashion Pakistan, clothing Pakistan, shoes Pakistan, accessories Pakistan, home essentials Pakistan, cash on delivery"
         structuredData={homeStructuredData}
       />
       <main>
@@ -413,6 +414,21 @@ const Home = () => {
             ))}
           </div>
           <Link className="home-guides-all" to="/guides">Explore all guides <ArrowUpRight size={15} /></Link>
+        </section>
+
+        <section className="seo-editorial" aria-labelledby="seo-editorial-heading">
+          <article>
+            <p className="eyebrow">Everyday style in Pakistan</p>
+            <h2 id="seo-editorial-heading">Fashion and essentials chosen for real life.</h2>
+            <p>Dhaaga Studio brings together practical clothing, shoes, accessories and home essentials for customers across Pakistan. Explore wearable colours, easy fits and everyday pieces that work for work, family gatherings, university, travel and relaxed weekends.</p>
+            <p>Use department and collection filters to find the right size, colour and category quickly. Product pages include available sizes, stock information, prices and delivery details so you can compare items before adding them to your cart.</p>
+          </article>
+          <article>
+            <p className="eyebrow">Simple online shopping</p>
+            <h2>Compare, choose and order with confidence.</h2>
+            <p>Browse new arrivals, top-selling products, featured collections and limited-time hot-sale offers. Check product descriptions and care details, then add your preferred size or colour to the cart. Cash-on-delivery availability and order updates are shown throughout checkout and in your account.</p>
+            <p>For help with product choices, order status, delivery or returns, visit the customer care section or contact the Dhaaga Studio support team before placing your order.</p>
+          </article>
         </section>
 
         <CustomerCareSection />

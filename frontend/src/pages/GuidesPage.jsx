@@ -27,6 +27,9 @@ const GuidesPage = () => {
       <SeoMetadata
         title={title}
         description={description}
+        keywords={guide
+          ? `${guide.title}, style guide Pakistan, Dhaaga Studio Journal, clothing care, everyday fashion`
+          : 'style guides Pakistan, clothing guide, wardrobe guide, home organization guide, Dhaaga Studio Journal'}
         structuredData={structuredData}
         type={guide ? 'article' : 'website'}
       />

@@ -2,20 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   generateSpeechResponse,
-  GEMINI_TTS_FALLBACK_MODEL,
   GEMINI_TTS_MODEL,
-  GEMINI_TTS_SECONDARY_FALLBACK_MODEL,
+  GeminiTtsConfigurationError,
 } from '../services/geminiTtsService.js';
 
-test('Gemini TTS uses the v1beta interactions API and selected voice', async () => {
-  let request;
-  let options;
+test('Gemini TTS makes one direct audio request with the selected voice', async () => {
+  const requests = [];
   const client = {
-    interactions: {
-      async create(value, requestOptions) {
-        request = value;
-        options = requestOptions;
-        return { output_audio: { data: 'AQID', mime_type: 'audio/wav' } };
+    models: {
+      async generateContent(request) {
+        requests.push(request);
+        return {
+          candidates: [{
+            content: {
+              parts: [{ inlineData: { data: 'AQID', mimeType: 'audio/L16;rate=24000' } }],
+            },
+          }],
+        };
       },
     },
   };
@@ -27,16 +30,16 @@ test('Gemini TTS uses the v1beta interactions API and selected voice', async () 
     client,
   });
 
-  assert.equal(request.model, GEMINI_TTS_MODEL);
-  assert.equal(request.input[0].content[0].text, 'Kya haal hai?');
-  assert.equal(request.input[0].content[0].annotations[0].type, 'speech_metadata');
-  assert.deepEqual(request.generation_config.speech_config, [{ voice: 'Aoede' }]);
-  assert.ok(options.signal instanceof AbortSignal);
-  assert.deepEqual(audio, { data: 'AQID', mimeType: 'audio/wav' });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].model, GEMINI_TTS_MODEL);
+  assert.equal(requests[0].config.speechConfig.languageCode, 'ur-PK');
+  assert.equal(requests[0].config.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
+  assert.ok(requests[0].config.abortSignal instanceof AbortSignal);
+  assert.deepEqual(audio, { data: 'AQID', mimeType: 'audio/L16;rate=24000' });
 });
 
 test('Gemini TTS rejects unsupported voices and missing audio', async () => {
-  const client = { interactions: { create: async () => ({ output_audio: null }) } };
+  const client = { models: { generateContent: async () => ({ candidates: [] }) } };
 
   await assert.rejects(
     generateSpeechResponse({ text: 'Hello.', voice: 'Unknown', language: 'en-US', client }),
@@ -48,128 +51,14 @@ test('Gemini TTS rejects unsupported voices and missing audio', async () => {
   );
 });
 
-test('Gemini TTS falls back to the available Gemini 2.5 TTS endpoint', async () => {
-  const requests = [];
-  const client = {
-    interactions: {
-      async create(request) {
-        requests.push(request);
-        if (request.model === GEMINI_TTS_MODEL) {
-          const error = new Error('Model overloaded.');
-          error.status = 503;
-          throw error;
-        }
-      },
-    },
-    models: {
-      async generateContent(request, options) {
-        requests.push({ ...request, signal: options.signal });
-        return {
-          candidates: [{
-            content: {
-              parts: [{ inlineData: { data: 'BAUG', mimeType: 'audio/L16;codec=pcm;rate=24000' } }],
-            },
-          }],
-        };
-      },
-    },
-  };
-
-  const audio = await generateSpeechResponse({
-    text: 'Salam, kya haal hai?',
-    voice: 'Aoede',
-    language: 'ur-PK',
-    client,
-  });
-
-  assert.deepEqual(requests.map(({ model }) => model), [
-    GEMINI_TTS_MODEL,
-    GEMINI_TTS_FALLBACK_MODEL,
-  ]);
-  assert.equal(requests[1].config.speechConfig.languageCode, 'ur-PK');
-  assert.equal(requests[1].config.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
-  assert.ok(requests[1].signal instanceof AbortSignal);
-  assert.equal(audio.data, 'BAUG');
-  assert.match(audio.mimeType, /^audio\/L16/);
-});
-
-test('Gemini TTS tries the secondary 3.8 model when both earlier models are busy', async () => {
-  const requests = [];
-  const client = {
-    interactions: {
-      async create(request) {
-        requests.push(request.model);
-        if (request.model !== GEMINI_TTS_SECONDARY_FALLBACK_MODEL) {
-          const error = new Error('Model overloaded.');
-          error.status = 503;
-          throw error;
-        }
-        return { output_audio: { data: 'BwgJ', mime_type: 'audio/wav' } };
-      },
-    },
-    models: {
-      async generateContent(request) {
-        requests.push(request.model);
-        const error = new Error('Quota exhausted.');
-        error.status = 429;
-        throw error;
-      },
-    },
-  };
-
-  const audio = await generateSpeechResponse({
-    text: 'Salam.',
-    voice: 'Aoede',
-    language: 'ur-PK',
-    client,
-  });
-
-  assert.deepEqual(requests, [
-    GEMINI_TTS_MODEL,
-    GEMINI_TTS_FALLBACK_MODEL,
-    GEMINI_TTS_SECONDARY_FALLBACK_MODEL,
-  ]);
-  assert.deepEqual(audio, { data: 'BwgJ', mimeType: 'audio/wav' });
-});
-
-test('Gemini TTS does not fall back for non-retryable errors', async () => {
+test('Gemini TTS does not retry and reports request timeouts explicitly', async () => {
   let requestCount = 0;
   const client = {
-    interactions: {
-      async create() {
-        requestCount += 1;
-        throw new TypeError('Invalid request.');
-      },
-    },
-  };
-
-  await assert.rejects(
-    generateSpeechResponse({ text: 'Hello.', voice: 'Aoede', language: 'en-US', client }),
-    /Invalid request/,
-  );
-  assert.equal(requestCount, 1);
-});
-
-test('Gemini TTS aborts and reports timed-out requests', async () => {
-  let aborted = false;
-  const client = {
-    interactions: {
-      create(_request, { signal }) {
-        return new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => {
-            aborted = true;
-            reject(new Error('Request aborted.'));
-          }, { once: true });
-        });
-      },
-    },
     models: {
-      generateContent(_request, { signal }) {
+      generateContent({ config }) {
+        requestCount += 1;
         return new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => {
-            aborted = true;
-            reject(new Error('Request aborted.'));
-          }, { once: true });
+          config.abortSignal.addEventListener('abort', () => reject(new Error('Request aborted.')), { once: true });
         });
       },
     },
@@ -181,10 +70,16 @@ test('Gemini TTS aborts and reports timed-out requests', async () => {
       voice: 'Aoede',
       language: 'en-US',
       timeoutMs: 10,
-      fallbackTimeoutMs: 10,
       client,
     }),
     /timed out/,
   );
-  assert.equal(aborted, true);
+  assert.equal(requestCount, 1);
+});
+
+test('Gemini TTS rejects missing API configuration', async () => {
+  await assert.rejects(
+    generateSpeechResponse({ text: 'Hello.', voice: 'Aoede', language: 'auto', apiKey: '' }),
+    GeminiTtsConfigurationError,
+  );
 });

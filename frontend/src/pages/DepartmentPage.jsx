@@ -54,7 +54,8 @@ const DepartmentPage = () => {
     <StoreLayout>
       <SeoMetadata
         title={`${selectedSubcategory?.name || department.name} Online in Pakistan | Dhaaga Studio`}
-        description={`Shop ${selectedSubcategory?.name || department.name} online in Pakistan at Dhaaga Studio. ${department.description || ''}`}
+        description={`Shop ${selectedSubcategory?.name || department.name} online in Pakistan at Dhaaga Studio. Compare sizes, colours and prices for everyday style with cash on delivery.`}
+        keywords={`${selectedSubcategory?.name || department.name}, ${department.name} Pakistan, buy ${selectedSubcategory?.name || department.name} online, Dhaaga Studio, fashion Pakistan, clothing Pakistan`}
       />
       <main className="department-page">
         <section className="department-hero">

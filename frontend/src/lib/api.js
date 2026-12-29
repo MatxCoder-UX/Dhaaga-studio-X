@@ -28,9 +28,20 @@ export const apiRequest = async (path, options = {}) => {
   return data
 }
 
+const toCatalogQuery = (filters = {}) => {
+  const params = filters instanceof URLSearchParams
+    ? new URLSearchParams(filters)
+    : new URLSearchParams(Object.entries(filters).flatMap(([key, value]) => (
+      value === undefined || value === null || value === '' ? [] : [[key, String(value)]]
+    )))
+  return params.toString()
+}
+
 let pendingProductsRequest
 
-export const getProducts = () => {
+export const getProducts = (filters = {}, options = {}) => {
+  const query = toCatalogQuery(filters)
+  if (query) return apiRequest(`/products?${query}`, options)
   if (!pendingProductsRequest) {
     pendingProductsRequest = apiRequest('/products').finally(() => {
       pendingProductsRequest = null
@@ -39,7 +50,15 @@ export const getProducts = () => {
   return pendingProductsRequest
 }
 
-export const getTopSellingProducts = () => apiRequest('/products/top-selling')
+export const getTopSellingProducts = (filters = {}, options = {}) => {
+  const query = toCatalogQuery(filters)
+  return apiRequest(`/products/top-selling${query ? `?${query}` : ''}`, options)
+}
+
+export const getTrendingProducts = (filters = {}, options = {}) => {
+  const query = toCatalogQuery(filters)
+  return apiRequest(`/products/trending${query ? `?${query}` : ''}`, options)
+}
 
 let pendingProductCategoriesRequest
 

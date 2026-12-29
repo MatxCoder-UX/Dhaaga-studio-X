@@ -3,23 +3,9 @@ export const normalizeTranscript = (text) => text
   .replace(/\b(\w+)(?:\s+\1\b)+/gi, '$1')
   .trim()
 
-export const isNonSpeechTranscript = (text) => {
-  const transcript = normalizeTranscript(text)
-    .toLowerCase()
-    .replace(/^[<[(]+|[>\])]+$/g, '')
-    .trim()
-  return ['noise', 'silence', 'inaudible', 'unintelligible', 'no speech'].includes(transcript)
-}
-
-export const VOICE_ACTIVITY_THRESHOLD = 0.02
-
-export const hasMeaningfulSpeechActivity = (levels) => (
-  levels.filter((level) => Number.isFinite(level) && level >= VOICE_ACTIVITY_THRESHOLD).length >= 6
-)
-
 export const extractSpeechChunks = (text, flush = false) => {
   const chunks = []
-  const sentenceBoundary = /[.!?؟۔](?:["'”’)\]]*)\s+|\n+/g
+  const sentenceBoundary = /[.!?؟۔।](?:["'”’)\]]*)\s+|\n+/g
   let start = 0
   for (const match of text.matchAll(sentenceBoundary)) {
     const end = match.index + match[0].length
@@ -28,30 +14,24 @@ export const extractSpeechChunks = (text, flush = false) => {
     start = end
   }
 
-  let remainder = text.slice(start).trimStart()
-  if (!flush && remainder.length >= 80) {
-    const boundary = remainder.lastIndexOf(' ', 80)
-    if (boundary >= 40) {
-      chunks.push(remainder.slice(0, boundary).trim())
-      remainder = remainder.slice(boundary + 1).trimStart()
-    }
-  }
+  const remainder = text.slice(start).trimStart()
   if (flush && remainder) chunks.push(remainder)
 
   return { chunks, remainder: flush ? '' : remainder }
 }
 
-const normalizeSpeechForComparison = (text) => normalizeTranscript(
-  text.toLowerCase().replace(/[.,!?;:'"(){}]/g, ' '),
-)
+export const parseSseFrames = (buffer) => {
+  const frames = buffer.split(/\r?\n\r?\n/)
+  const remainder = frames.pop() || ''
+  const events = frames.map((frame) => {
+    let event = 'message'
+    const data = []
+    for (const line of frame.split(/\r?\n/)) {
+      if (line.startsWith('event:')) event = line.slice(6).trim()
+      if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
+    }
+    return data.length ? { event, data: data.join('\n') } : null
+  }).filter(Boolean)
 
-export const isAssistantSpeechEcho = (transcript, assistantSpeech) => {
-  const heard = normalizeSpeechForComparison(transcript)
-  const spoken = normalizeSpeechForComparison(assistantSpeech)
-  if (!heard || !spoken) return false
-  if (spoken.includes(heard)) return true
-  const heardWords = heard.split(' ').filter((word) => word.length > 1)
-  if (heardWords.length < 2) return false
-  const spokenWords = new Set(spoken.split(' '))
-  return heardWords.every((word) => spokenWords.has(word))
+  return { events, remainder }
 }

@@ -11,7 +11,7 @@
   position: fixed;
   inset: var(--alpha-agent-viewport-offset-top, 0px) 0 0;
   z-index: 1101;
-  width: 100%;
+  width: 100vw;
   height: var(--alpha-agent-viewport-height, 100dvh);
   overflow: visible;
   background: transparent;
@@ -25,14 +25,14 @@
 .alpha-agent.is-open .alpha-agent-panel {
   position: absolute;
   inset: auto max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) auto;
-  width: min(390px, calc(100vw - 28px));
-  height: min(620px, calc(var(--alpha-agent-viewport-height, 100dvh) - 40px));
+  width: min(370px, calc(100vw - 28px));
+  height: min(560px, calc(var(--alpha-agent-viewport-height, 100dvh) - 40px));
   max-height: calc(var(--alpha-agent-viewport-height, 100dvh) - 40px);
-  min-height: min(320px, calc(var(--alpha-agent-viewport-height, 100dvh) - 40px));
+  min-height: min(300px, calc(var(--alpha-agent-viewport-height, 100dvh) - 40px));
   margin: 0;
   box-sizing: border-box;
   border: 1px solid #e6e2d9;
-  border-radius: 28px;
+  border-radius: 32px;
   box-shadow: 0 18px 70px rgb(12 24 18 / 32%);
   pointer-events: auto;
 }
@@ -88,14 +88,14 @@
 .alpha-agent-panel {
   display: flex;
   box-sizing: border-box;
-  width: min(390px, calc(100vw - 28px));
-  height: min(620px, calc(100dvh - 106px));
-  min-height: 360px;
+  width: min(370px, calc(100vw - 28px));
+  height: min(560px, calc(100dvh - 106px));
+  min-height: 300px;
   flex-direction: column;
   overflow: hidden;
   margin-bottom: 12px;
   border: 1px solid #e6e2d9;
-  border-radius: 28px;
+  border-radius: 32px;
   background: #fffefa;
   box-shadow: 0 20px 70px rgb(24 39 31 / 20%);
   color: #263a30;
@@ -161,6 +161,23 @@
   background: #f0efe9;
 }
 
+.alpha-agent-mode-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #46564b;
+  cursor: pointer;
+}
+
+.alpha-agent-mode-button:hover {
+  background: #f0efe9;
+}
+
 .alpha-agent-header-actions {
   position: relative;
   margin-left: auto;
@@ -189,13 +206,13 @@
 }
 
 .alpha-agent-menu {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 10px);
-  right: 0;
+  position: fixed;
+  z-index: 120;
+  top: 76px;
+  right: 8px;
   display: grid;
-  width: min(260px, calc(100vw - 32px));
-  max-height: min(72vh, 520px);
+  width: min(250px, calc(100vw - 32px));
+  max-height: min(62vh, 440px);
   gap: 5px;
   overflow-y: auto;
   border: 1px solid #e8e7df;
@@ -203,6 +220,67 @@
   background: #fffefa;
   box-shadow: 0 16px 40px rgb(24 39 31 / 18%);
   padding: 9px;
+}
+
+.alpha-agent.is-open:not(.is-compact) .alpha-agent-panel {
+  overflow: hidden;
+  background: #fffefa;
+  isolation: isolate;
+}
+
+#root.has-expanded-agent > .alpha-agent.is-expanded:not(.is-admin),
+#root.has-expanded-agent > .alpha-agent.is-expanded:not(.is-admin) .alpha-agent-panel {
+  background: transparent;
+}
+
+#root.has-expanded-agent > .alpha-agent.is-expanded:not(.is-admin) .alpha-agent-panel {
+  background: #fffefa;
+}
+
+.alpha-agent.is-open:not(.is-compact) .alpha-agent-header,
+.alpha-agent.is-open:not(.is-compact) .alpha-agent-compose,
+.alpha-agent.is-open:not(.is-compact) .alpha-agent-disclaimer {
+  background: rgb(255 254 250 / 96%);
+}
+
+.alpha-agent.is-open:not(.is-compact) .alpha-agent-messages {
+  background: #fffefa;
+  backdrop-filter: none;
+}
+
+.alpha-agent.is-open:not(.is-compact) .alpha-agent-panel::after {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(from var(--alpha-agent-border-angle, 0deg),
+    transparent 0deg,
+    transparent 278deg,
+    rgb(79 140 255 / 95%) 292deg,
+    rgb(123 97 255 / 95%) 306deg,
+    rgb(255 77 109 / 95%) 320deg,
+    rgb(255 138 52 / 95%) 334deg,
+    rgb(255 212 59 / 95%) 348deg,
+    transparent 360deg);
+  content: '';
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: alpha-agent-border-orbit 4.8s linear infinite;
+}
+
+.alpha-agent.is-open:not(.is-compact) .alpha-agent-panel::after {
+  animation: alpha-agent-border-orbit 4.8s linear 1, alpha-agent-border-fade 10s ease 1 forwards;
+}
+
+.alpha-agent.is-open:not(.is-compact) .alpha-agent-panel:not(:hover)::after {
+  animation-duration: 4.8s, 10s;
+}
+
+.alpha-agent.is-compact .alpha-agent-panel::after {
+  content: none;
 }
 
 .alpha-agent-menu label {
@@ -698,16 +776,34 @@
 }
 
 .alpha-agent-compose .alpha-agent-live {
-  display: grid;
+  display: inline-flex;
   width: 40px;
   height: 40px;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
   border: 1px solid #dfe9df;
   border-radius: 50%;
   background: #fff;
   color: #385e49;
   padding: 0;
+  line-height: 0;
   transition: transform 160ms ease, background-color 160ms ease;
+}
+
+.alpha-agent-compose .alpha-agent-live svg {
+  display: block;
+  flex: 0 0 auto;
+  margin: 0;
+  transform: none;
+}
+
+.alpha-agent-compose .alpha-agent-live svg path,
+.alpha-agent-compose .alpha-agent-live svg line,
+.alpha-agent-compose .alpha-agent-live svg rect,
+.alpha-agent-compose .alpha-agent-live svg circle {
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .alpha-agent-compose .alpha-agent-live:hover {
@@ -726,13 +822,23 @@
   position: relative;
   display: flex;
   flex: 0 0 auto;
-  min-height: 180px;
+  min-height: 150px;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   gap: 7px;
   border-top: 1px solid #eeece5;
   background: #fffefa;
+  text-align: center;
+}
+
+.alpha-agent-live-stage .alpha-agent-gemini-orb {
+  margin-inline: auto;
+}
+
+.alpha-agent-live-stage strong,
+.alpha-agent-live-stage small {
+  width: 100%;
   text-align: center;
 }
 
@@ -1185,6 +1291,198 @@ html.cookie-consent-visible .alpha-agent.is-open .alpha-agent-panel {
   }
 }
 
+@media (min-width: 1101px) {
+  #root.has-expanded-agent {
+    display: grid;
+    grid-template-columns: minmax(0, 78fr) minmax(300px, 22fr);
+    align-items: stretch;
+  }
+
+  #root.has-expanded-agent .store-agent-content {
+    min-width: 0;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  #root.has-expanded-agent > .alpha-agent.is-expanded:not(.is-admin) {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+    width: 100%;
+    height: min(560px, calc(100dvh - 32px));
+    grid-column: 2;
+    grid-row: 1;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: auto;
+  }
+
+  #root.has-expanded-agent .alpha-agent.is-expanded:not(.is-admin) .alpha-agent-panel {
+    position: relative;
+    inset: auto;
+    width: calc(100% - 16px);
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    margin: 0 8px;
+    border: 1px solid #e6e2d9;
+    border-left: 1px solid #e6e2d9;
+    border-radius: 28px;
+    box-shadow: 0 18px 55px rgb(24 39 31 / 16%);
+  }
+}
+
+.alpha-agent.is-compact .alpha-agent-panel {
+  position: absolute;
+  inset: auto max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) auto;
+  width: min(330px, calc(100vw - 24px));
+  height: 68px;
+  min-height: 68px;
+  max-height: 68px;
+  margin: 0;
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 34px;
+  background: rgb(24 31 29 / 96%);
+  box-shadow: 0 16px 48px rgb(10 18 15 / 35%);
+  color: #f6f7f2;
+  backdrop-filter: blur(18px);
+}
+
+.alpha-agent.is-compact .alpha-agent-header {
+  min-height: 66px;
+  gap: 9px;
+  border-bottom: 0;
+  padding: 8px 10px;
+}
+
+.alpha-agent.is-compact .alpha-agent-avatar {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  background:
+    radial-gradient(circle at 35% 30%, #fff 0 8%, #b9e0c7 22%, #4b9675 52%, #263f59 100%);
+  box-shadow: 0 0 20px rgb(129 206 158 / 38%);
+  color: transparent;
+}
+
+.alpha-agent.is-compact .alpha-agent-brand {
+  display: none;
+}
+
+.alpha-agent.is-compact .alpha-agent-compact-activity {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 auto;
+  gap: 3px;
+}
+
+.alpha-agent.is-compact .alpha-agent-compact-activity strong {
+  overflow: hidden;
+  color: #f6f7f2;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alpha-agent.is-compact .alpha-agent-compact-activity small {
+  overflow: hidden;
+  color: #b5c2b8;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alpha-agent.is-compact .alpha-agent-header-actions,
+.alpha-agent.is-compact .alpha-agent-messages,
+.alpha-agent.is-compact .alpha-agent-live-stage,
+.alpha-agent.is-compact .alpha-agent-compose,
+.alpha-agent.is-compact .alpha-agent-disclaimer {
+  display: none;
+}
+
+.alpha-agent.is-compact .alpha-agent-mode-button,
+.alpha-agent.is-compact .alpha-agent-close,
+.alpha-agent.is-compact .alpha-agent-compact-control {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 8%);
+  color: #f6f7f2;
+}
+
+.alpha-agent.is-compact .alpha-agent-mode-button:hover,
+.alpha-agent.is-compact .alpha-agent-close:hover,
+.alpha-agent.is-compact .alpha-agent-compact-control:hover {
+  background: rgb(255 255 255 / 17%);
+}
+
+.alpha-agent.is-compact .alpha-agent-task-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: #a6d7ad;
+  box-shadow: 0 0 12px currentColor;
+}
+
+.alpha-agent.is-compact .alpha-agent-task-dot.is-running {
+  background: #e8c66e;
+  animation: alpha-agent-pulse 900ms ease-in-out infinite alternate;
+}
+
+.alpha-agent.is-compact .alpha-agent-task-dot.is-failed {
+  background: #f18b7d;
+}
+
+@media (max-width: 1100px) {
+  #root.has-expanded-agent {
+    display: block;
+  }
+
+  #root.has-expanded-agent > .alpha-agent.is-expanded:not(.is-admin) {
+    position: fixed;
+    inset: var(--alpha-agent-viewport-offset-top, 0px) 0 0;
+    z-index: 1101;
+    width: 100vw;
+    height: var(--alpha-agent-viewport-height, 100dvh);
+    overflow: visible;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  #root.has-expanded-agent .alpha-agent.is-expanded:not(.is-admin) .alpha-agent-panel {
+    position: absolute;
+    inset: auto max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) auto;
+    width: min(370px, calc(100vw - 28px));
+    height: min(560px, calc(var(--alpha-agent-viewport-height, 100dvh) - 28px));
+    max-height: calc(var(--alpha-agent-viewport-height, 100dvh) - 28px);
+    min-height: min(300px, calc(var(--alpha-agent-viewport-height, 100dvh) - 28px));
+    margin: 0;
+    border: 1px solid #e6e2d9;
+    border-radius: 32px;
+    box-shadow: 0 18px 70px rgb(12 24 18 / 32%);
+    pointer-events: auto;
+  }
+}
+
+@media (max-width: 540px) {
+  #root.has-expanded-agent .alpha-agent.is-expanded:not(.is-admin) .alpha-agent-panel {
+    inset: auto 8px max(8px, env(safe-area-inset-bottom)) 8px;
+    width: auto;
+    height: min(66dvh, 560px);
+    max-height: calc(var(--alpha-agent-viewport-height, 100dvh) - 16px);
+    min-height: 330px;
+    border-radius: 30px;
+  }
+
+  .alpha-agent.is-compact .alpha-agent-panel {
+    inset: auto max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) auto;
+    width: min(330px, calc(100vw - 16px));
+  }
+}
+
 @keyframes alpha-agent-enter {
   from { opacity: 0; transform: translateY(10px) scale(.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -1193,6 +1491,32 @@ html.cookie-consent-visible .alpha-agent.is-open .alpha-agent-panel {
 @keyframes alpha-agent-ring {
   0% { opacity: .55; transform: scale(.93); }
   100% { opacity: 0; transform: scale(1.32); }
+}
+
+@keyframes alpha-agent-side-line {
+  0%, 100% {
+    transform: translateY(-18%) scaleY(.72);
+    opacity: .18;
+  }
+  50% {
+    transform: translateY(18%) scaleY(1.18);
+    opacity: .82;
+  }
+}
+
+@property --alpha-agent-border-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes alpha-agent-border-orbit {
+  to { --alpha-agent-border-angle: 360deg; }
+}
+
+@keyframes alpha-agent-border-fade {
+  0%, 85% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; }
 }
 
 @keyframes alpha-agent-mic-pulse {

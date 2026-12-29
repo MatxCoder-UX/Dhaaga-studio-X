@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AlertTriangle,
   BadgeCheck,
@@ -180,6 +181,10 @@ const SellerDashboard = () => {
   }
 
   const openEditor = (product = null) => {
+    if (editorOpen) {
+      document.querySelector('.seller-editor')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      return
+    }
     setEditingProduct(product)
     const saleEndTimestamp = Date.parse(product?.saleEndsAt || '')
     const hasCurrentSale = product?.isHotSale === true && saleEndTimestamp > Date.now()
@@ -225,6 +230,7 @@ const SellerDashboard = () => {
     setAiAdvice(null)
     setAiNotice('')
     setEditorOpen(true)
+    window.requestAnimationFrame(() => document.querySelector('.seller-editor')?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
 
   const closeEditor = () => {
@@ -1128,7 +1134,7 @@ const SellerDashboard = () => {
             </section>
           </div>
         )}
-        {paymentPurchase && (
+        {paymentPurchase && createPortal(
           <div className="seller-editor-backdrop">
             <section className="seller-editor" role="dialog" aria-modal="true" aria-labelledby="seller-payment-title">
               <header>
@@ -1149,7 +1155,8 @@ const SellerDashboard = () => {
                 </footer>
               </form>
             </section>
-          </div>
+          </div>,
+          document.body,
         )}
       </main>
     </StoreLayout>

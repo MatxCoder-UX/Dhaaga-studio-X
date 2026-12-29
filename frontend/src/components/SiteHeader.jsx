@@ -30,6 +30,34 @@ const SiteHeader = () => {
   const saleNow = useSaleClock(searchResults)
 
   useEffect(() => {
+    const handleAgentSiteAction = async (event) => {
+      const { action, respond } = event.detail || {}
+      if (action === 'open_menu') setMenuOpen(true)
+      else if (action === 'close_menu') {
+        setMenuOpen(false)
+        setProductsOpen(false)
+        setActiveDepartmentSlug('')
+        setAccountOpen(false)
+        setSearchOpen(false)
+      } else if (action === 'open_search') {
+        setMenuOpen(false)
+        setSearchOpen(true)
+      } else {
+        respond?.({ success: false, reason: 'That site-header action is not available.' })
+        return
+      }
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      respond?.({
+        success: true,
+        action,
+        resultingState: { menuOpen: action === 'open_menu', searchOpen: action === 'open_search' },
+      })
+    }
+    window.addEventListener('alpha-matx-site-action', handleAgentSiteAction)
+    return () => window.removeEventListener('alpha-matx-site-action', handleAgentSiteAction)
+  }, [])
+
+  useEffect(() => {
     const controller = new AbortController()
     apiRequest('/coupons/active', { signal: controller.signal })
       .then((coupons) => setCouponOffers(coupons.filter((coupon) => !coupon.productIds?.length)))

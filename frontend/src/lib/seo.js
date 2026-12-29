@@ -29,6 +29,12 @@ export const createStoreStructuredData = () => ([
     '@type': 'Organization',
     name: 'Dhaaga Studio',
     url: SITE_URL,
+    description: 'Online fashion, clothing, shoes, accessories and home essentials store in Pakistan.',
+    areaServed: {
+      '@type': 'Country',
+      name: 'Pakistan',
+    },
+    priceRange: 'PKR',
   },
   {
     '@context': 'https://schema.org',
@@ -36,6 +42,12 @@ export const createStoreStructuredData = () => ([
     name: 'Dhaaga Studio',
     url: SITE_URL,
     description: 'Everyday fashion, accessories and home essentials in Pakistan.',
+    inLanguage: 'en-PK',
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: `${SITE_URL}/?search={search_term_string}`,
+      'query-input': 'required name=search_term_string',
+    },
   },
 ])
 

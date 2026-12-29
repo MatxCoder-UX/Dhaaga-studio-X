@@ -82,7 +82,7 @@ const Cart = () => {
         )}
         {items.length > 0 && (
           <div className="cart-layout">
-            <section className="cart-items" aria-label="Items in your cart">
+            <section className="cart-items" aria-label="Items in your cart" data-agent-scroll="cart-items">
               {items.map(({ product: savedProduct, quantity, color, size }) => {
                 const product = currentProducts.get(savedProduct._id)
                 const displayProduct = product || savedProduct

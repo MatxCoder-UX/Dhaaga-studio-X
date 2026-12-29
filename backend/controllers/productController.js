@@ -14,6 +14,108 @@ const slugify = (value) => value
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+export const buildPublicCatalogFilter = (query = {}) => {
+  const filter = { isActive: true, approvalStatus: 'approved' };
+  const department = typeof query.department === 'string' ? query.department.trim() : '';
+  const category = typeof query.category === 'string' ? query.category.trim() : '';
+  const search = typeof query.search === 'string' ? query.search.trim() : '';
+  const size = typeof query.size === 'string' ? query.size.trim() : '';
+  const color = typeof query.color === 'string' ? query.color.trim() : '';
+  const minPrice = Number(query.minPrice);
+  const maxPrice = Number(query.maxPrice);
+
+  if (department) filter.department = department;
+  if (category && category !== 'All') filter.category = category;
+  if (search) {
+    const safeSearch = new RegExp(escapeRegex(search), 'i');
+    filter.$or = [
+      { name: safeSearch },
+      { description: safeSearch },
+      { category: safeSearch },
+      { department: safeSearch },
+      { tags: safeSearch },
+    ];
+  }
+  if (Number.isFinite(minPrice) || Number.isFinite(maxPrice)) {
+    filter.price = {};
+    if (Number.isFinite(minPrice) && minPrice >= 0) filter.price.$gte = minPrice;
+    if (Number.isFinite(maxPrice) && maxPrice >= 0) filter.price.$lte = maxPrice;
+    if (!Object.keys(filter.price).length) delete filter.price;
+  }
+  if (size) filter.sizes = new RegExp(`^${escapeRegex(size)}$`, 'i');
+  if (color) {
+    filter.colors = {
+      $elemMatch: {
+        name: new RegExp(`^${escapeRegex(color)}$`, 'i'),
+        isAvailable: true,
+      },
+    };
+  }
+  if (query.inStock === true || query.inStock === 'true') filter.stock = { $gt: 0 };
+  if (query.featured === true || query.featured === 'true') filter.isFeatured = true;
+  return filter;
+};
+
+const prefixProductFilter = (filter) => Object.fromEntries(Object.entries(filter).map(([key, value]) => {
+  if (key === '$or' || key === '$and') return [key, value.map(prefixProductFilter)];
+  return [`product.${key}`, value];
+}));
+
+const getSalesRankedProducts = async (query, { since } = {}) => {
+  const orderMatch = {
+    status: { $in: ['confirmed', 'processing', 'shipped', 'delivered'] },
+    paymentStatus: { $ne: 'failed' },
+  };
+  if (since) orderMatch.createdAt = { $gte: since };
+
+  const productFilter = buildPublicCatalogFilter(query);
+  delete productFilter.isActive;
+  delete productFilter.approvalStatus;
+  const sales = await Order.aggregate([
+    { $match: orderMatch },
+    { $unwind: '$items' },
+    {
+      $group: {
+        _id: '$items.product',
+        unitsSold: { $sum: '$items.quantity' },
+      },
+    },
+    {
+      $lookup: {
+        from: Product.collection.name,
+        localField: '_id',
+        foreignField: '_id',
+        as: 'product',
+      },
+    },
+    { $unwind: '$product' },
+    {
+      $match: {
+        'product.isActive': true,
+        'product.approvalStatus': 'approved',
+        ...prefixProductFilter(productFilter),
+      },
+    },
+    { $sort: { unitsSold: -1, _id: 1 } },
+    { $limit: 24 },
+    { $project: { _id: 1, unitsSold: 1 } },
+  ]);
+  if (!sales.length) return [];
+
+  const products = await Product.find({
+    _id: { $in: sales.map(({ _id }) => _id) },
+    isActive: true,
+    approvalStatus: 'approved',
+  })
+    .select('name slug description department category brand imageUrl price compareAtPrice isHotSale saleDiscountPercent saleStartsAt saleEndsAt stock rating isFeatured createdAt sizes colors.name colors.isAvailable isDemoProduct')
+    .lean();
+  const productById = new Map(products.map((product) => [product._id.toString(), product]));
+  return sales.flatMap(({ _id, unitsSold }) => {
+    const product = productById.get(_id.toString());
+    return product ? [{ ...product, unitsSold }] : [];
+  });
+};
+
 const readList = (value) => {
   const entries = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/\r?\n/) : [];
   return entries
@@ -263,25 +365,7 @@ export const getProductCategories = async (_req, res, next) => {
 
 export const getProducts = async (req, res, next) => {
   try {
-    const filter = { isActive: true, approvalStatus: 'approved' };
-    const department = typeof req.query.department === 'string' ? req.query.department.trim() : '';
-    const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
-    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-    const minPrice = Number(req.query.minPrice);
-    const maxPrice = Number(req.query.maxPrice);
-
-    if (department) filter.department = department;
-    if (category && category !== 'All') filter.category = category;
-    if (search) {
-      const safeSearch = new RegExp(escapeRegex(search), 'i');
-      filter.$or = [{ name: safeSearch }, { description: safeSearch }, { category: safeSearch }, { department: safeSearch }, { tags: safeSearch }];
-    }
-    if (Number.isFinite(minPrice) || Number.isFinite(maxPrice)) {
-      filter.price = {};
-      if (Number.isFinite(minPrice)) filter.price.$gte = minPrice;
-      if (Number.isFinite(maxPrice)) filter.price.$lte = maxPrice;
-    }
-
+    const filter = buildPublicCatalogFilter(req.query);
     const sortMap = {
       featured: { isFeatured: -1, createdAt: -1 },
       'price-low': { price: 1 },
@@ -299,58 +383,18 @@ export const getProducts = async (req, res, next) => {
   }
 };
 
-export const getTopSellingProducts = async (_req, res, next) => {
+export const getTopSellingProducts = async (req, res, next) => {
   try {
-    const sales = await Order.aggregate([
-      {
-        $match: {
-          status: { $in: ['confirmed', 'processing', 'shipped', 'delivered'] },
-          paymentStatus: { $ne: 'failed' },
-        },
-      },
-      { $unwind: '$items' },
-      {
-        $group: {
-          _id: '$items.product',
-          unitsSold: { $sum: '$items.quantity' },
-        },
-      },
-      {
-        $lookup: {
-          from: Product.collection.name,
-          localField: '_id',
-          foreignField: '_id',
-          as: 'product',
-        },
-      },
-      { $unwind: '$product' },
-      {
-        $match: {
-          'product.isActive': true,
-          'product.approvalStatus': 'approved',
-        },
-      },
-      { $sort: { unitsSold: -1, _id: 1 } },
-      { $limit: 24 },
-      { $project: { _id: 1, unitsSold: 1 } },
-    ]);
+    return res.status(200).json(await getSalesRankedProducts(req.query));
+  } catch (error) {
+    return next(error);
+  }
+};
 
-    if (!sales.length) return res.status(200).json([]);
-
-    const products = await Product.find({
-      _id: { $in: sales.map(({ _id }) => _id) },
-      isActive: true,
-      approvalStatus: 'approved',
-    })
-      .select('name slug description department category brand imageUrl price compareAtPrice isHotSale saleDiscountPercent saleStartsAt saleEndsAt stock rating isFeatured createdAt sizes colors.name colors.isAvailable isDemoProduct')
-      .lean();
-    const productById = new Map(products.map((product) => [product._id.toString(), product]));
-    const topSellingProducts = sales.flatMap(({ _id, unitsSold }) => {
-      const product = productById.get(_id.toString());
-      return product ? [{ ...product, unitsSold }] : [];
-    });
-
-    return res.status(200).json(topSellingProducts);
+export const getTrendingProducts = async (req, res, next) => {
+  try {
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    return res.status(200).json(await getSalesRankedProducts(req.query, { since }));
   } catch (error) {
     return next(error);
   }

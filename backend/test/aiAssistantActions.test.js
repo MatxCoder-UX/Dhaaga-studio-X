@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  getAgentResponseLanguageInstruction,
   generateAgentSpeech,
   safeAction,
   transcribeAgentSpeech,
@@ -12,6 +13,13 @@ const departments = [{
   name: 'Menswear',
   subcategories: [{ slug: 'shirts', name: 'Shirts' }],
 }];
+
+test('agent language preferences provide a safe Gemini instruction or auto-detect mode', () => {
+  assert.match(getAgentResponseLanguageInstruction('roman-urdu'), /Roman Urdu using Latin letters/);
+  assert.match(getAgentResponseLanguageInstruction('ur-PK'), /Urdu using Urdu script/);
+  assert.equal(getAgentResponseLanguageInstruction('auto'), '');
+  assert.equal(getAgentResponseLanguageInstruction('unsupported'), null);
+});
 
 test('agent speech endpoint rejects unsupported Gemini voices before generation', async () => {
   const res = {
@@ -109,6 +117,82 @@ test('seller and customer roles cannot receive administrator approval actions', 
 
   assert.equal(safeAction(data, [], null, 'seller', departments, pendingRequests).type, 'none');
   assert.equal(safeAction(data, [], null, 'customer', departments, pendingRequests).type, 'none');
+});
+
+test('customer shopping actions only target products from verified context', () => {
+  const recentProducts = [
+    { _id: 'product-1', slug: 'shirt-one', name: 'First shirt', stock: 5, sizes: ['S', 'M'], colors: [{ name: 'Navy', hex: '#000080', isAvailable: true }] },
+    { _id: 'product-2', slug: 'shirt-two', name: 'Second shirt', stock: 3, sizes: ['M'], colors: [{ name: 'Black', hex: '#000000', isAvailable: true }] },
+  ];
+  const openAction = safeAction({
+    intent: 'open_product',
+    productIndex: 2,
+    size: 'M',
+    color: 'Black',
+    quantity: 2,
+  }, [], null, 'customer', [], [], [], null, recentProducts);
+
+  assert.deepEqual(openAction, {
+    type: 'open_product',
+    productSlug: 'shirt-two',
+    size: 'M',
+    color: 'Black',
+    quantity: 2,
+  });
+
+  const addAction = safeAction({
+    intent: 'add_to_cart',
+    productIndex: 2,
+    quantity: 2,
+    size: 'M',
+    color: 'Black',
+  }, [], null, 'customer', [], [], [], null, recentProducts);
+  assert.equal(addAction.type, 'add_to_cart');
+  assert.equal(addAction.productSlug, 'shirt-two');
+  assert.equal(addAction.quantity, 2);
+  assert.deepEqual(addAction.color, { name: 'Black', hex: '#000000' });
+  assert.equal(safeAction({
+    intent: 'open_product',
+    productSlug: 'unverified-product',
+  }, [], null, 'customer').type, 'none');
+});
+
+test('customer cart actions require a unique current cart line and never expose payment actions', () => {
+  const cartContext = [
+    { slug: 'shirt-one', name: 'First shirt', quantity: 1, size: 'S', color: 'Navy' },
+    { slug: 'shirt-one', name: 'First shirt', quantity: 1, size: 'M', color: 'Black' },
+  ];
+  assert.equal(safeAction({
+    intent: 'cart_management',
+    cartOperation: 'remove',
+    productSlug: 'shirt-one',
+  }, [], null, 'customer', [], [], [], null, [], cartContext).type, 'none');
+
+  assert.deepEqual(safeAction({
+    intent: 'cart_management',
+    cartOperation: 'remove',
+    productSlug: 'shirt-one',
+    size: 'M',
+    color: 'Black',
+  }, [], null, 'customer', [], [], [], null, [], cartContext), {
+    type: 'cart_operation',
+    operation: 'remove',
+    productSlug: 'shirt-one',
+    size: 'M',
+    color: 'Black',
+  });
+
+  assert.deepEqual(safeAction({
+    intent: 'fill_checkout_fields',
+    checkoutFields: {
+      fullName: '  Customer Name  ',
+      phone: '+92 300 1234567',
+      paymentReference: 'must not pass through',
+    },
+  }, [], null, 'customer'), {
+    type: 'fill_checkout_fields',
+    fields: { fullName: 'Customer Name', phone: '+92 300 1234567' },
+  });
 });
 
 test('administrator payment actions are scoped to one exact pending order', () => {

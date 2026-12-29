@@ -44,7 +44,7 @@ test('allows seller fulfilment to advance only one step at a time', () => {
   assert.equal(canAdvanceSellerItemStatus('delivered', 'shipped'), false);
 });
 
-test('validates seller ownership and pending settlement snapshots in orders', () => {
+test('validates seller ownership and pending settlement snapshots in orders', async () => {
   const order = new Order({
     orderNumber: 'DS-TEST-1',
     user: 'bbbbbbbbbbbbbbbbbbbbbbbb',
@@ -76,7 +76,7 @@ test('validates seller ownership and pending settlement snapshots in orders', ()
     total: 100,
   });
 
-  assert.equal(order.validateSync(), undefined);
+  await order.validate();
   assert.equal(order.items[0].fulfillmentStatus, 'pending');
   assert.equal(order.sellerSettlements[0].status, 'pending');
 });

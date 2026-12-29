@@ -54,7 +54,7 @@ export const formatSaleCountdown = (seconds) => {
   return days > 0 ? `${days}d ${time}` : time
 }
 
-export const useSaleClock = (products) => {
+export const useSaleClock = (products, intervalMs = 1000) => {
   const [now, setNow] = useState(() => Date.now())
   const hasTimedSale = products.some((product) => {
     const saleEndsAt = Date.parse(product?.saleEndsAt || '')
@@ -65,9 +65,9 @@ export const useSaleClock = (products) => {
 
   useEffect(() => {
     if (!hasTimedSale) return undefined
-    const intervalId = window.setInterval(() => setNow(Date.now()), 1000)
+    const intervalId = window.setInterval(() => setNow(Date.now()), intervalMs)
     return () => window.clearInterval(intervalId)
-  }, [hasTimedSale])
+  }, [hasTimedSale, intervalMs])
 
   return now
 }

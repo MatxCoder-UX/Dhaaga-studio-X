@@ -2,31 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   extractSpeechChunks,
-  isAssistantSpeechEcho,
-  hasMeaningfulSpeechActivity,
-  isNonSpeechTranscript,
+  parseSseFrames,
   normalizeTranscript,
 } from './alphaMatxSpeech.js'
+import { resampleToPcm16 } from './geminiLiveVoice.js'
 
 test('speech transcript normalization removes repeated words', () => {
   assert.equal(normalizeTranscript('turn turn please'), 'turn please')
-})
-
-test('assistant speech echo detection recognizes short playback fragments', () => {
-  assert.equal(isAssistantSpeechEcho('Hello welcome', 'Hello! Welcome to our store.'), true)
-  assert.equal(isAssistantSpeechEcho('Can you help me?', 'Hello! Welcome to our store.'), false)
-})
-
-test('non-speech transcription markers are ignored without filtering normal speech', () => {
-  assert.equal(isNonSpeechTranscript('<noise>'), true)
-  assert.equal(isNonSpeechTranscript('[inaudible]'), true)
-  assert.equal(isNonSpeechTranscript('noise cancelling headphones'), false)
-})
-
-test('silent or brief noise activity is discarded before transcription', () => {
-  assert.equal(hasMeaningfulSpeechActivity(Array(12).fill(0.01)), false)
-  assert.equal(hasMeaningfulSpeechActivity([0.025, 0.025, 0.025]), false)
-  assert.equal(hasMeaningfulSpeechActivity(Array(6).fill(0.025)), true)
 })
 
 test('speech chunking exposes complete sentences before the stream is finished', () => {
@@ -38,11 +20,33 @@ test('speech chunking exposes complete sentences before the stream is finished',
   })
 })
 
-test('speech chunking starts a long unfinished reply before the model finishes', () => {
+test('speech chunking does not send an unfinished sentence before punctuation', () => {
   const partialReply = 'word '.repeat(20)
   const result = extractSpeechChunks(partialReply, false)
 
-  assert.equal(result.chunks.length, 1)
-  assert.ok(result.chunks[0].length <= 80)
-  assert.ok(result.remainder.length > 0)
+  assert.deepEqual(result, { chunks: [], remainder: partialReply })
+})
+
+test('speech chunking recognizes the Devanagari sentence boundary', () => {
+  assert.deepEqual(extractSpeechChunks('नमस्ते। अगला वाक्य', false), {
+    chunks: ['नमस्ते।'],
+    remainder: 'अगला वाक्य',
+  })
+})
+
+test('SSE parser keeps incomplete frames until the next chunk', () => {
+  const first = parseSseFrames('event: reply\ndata: {"text":"Hi"}\n\nevent: do')
+  assert.deepEqual(first, {
+    events: [{ event: 'reply', data: '{"text":"Hi"}' }],
+    remainder: 'event: do',
+  })
+
+  test('live microphone resampling emits clamped PCM16 samples at 16 kHz', () => {
+    const samples = Float32Array.from([-1, 0, 0, 0, 0, 0, 0.5, 0, 0, 1, 0, 0])
+    assert.deepEqual([...resampleToPcm16(samples, 48000)], [-32768, 0, 16383, 32767])
+  })
+  assert.deepEqual(parseSseFrames(`${first.remainder}ne\ndata: {"type":"done"}\n\n`), {
+    events: [{ event: 'done', data: '{"type":"done"}' }],
+    remainder: '',
+  })
 })

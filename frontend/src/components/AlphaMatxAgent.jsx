@@ -8,7 +8,11 @@ import {
   Ellipsis,
   History,
   LoaderCircle,
+  Maximize2,
+  Mic,
+  MicOff,
   MessageSquarePlus,
+  Minimize2,
   PackageCheck,
   Pencil,
   Send,
@@ -24,20 +28,76 @@ import useAuth from '../context/useAuth'
 import { useCart } from '../context/useCart'
 import {
   extractSpeechChunks,
-  hasMeaningfulSpeechActivity,
-  isAssistantSpeechEcho,
-  isNonSpeechTranscript,
   normalizeTranscript,
-  VOICE_ACTIVITY_THRESHOLD,
+  parseSseFrames,
 } from '../lib/alphaMatxSpeech'
 import ImageCropUploader from './ImageCropUploader'
 import { API_URL, apiRequest, formatPrice, resolveMediaUrl } from '../lib/api'
+import {
+  buildCatalogSearchParams,
+  createToolSuccess,
+  getNextOrderStatus,
+  resolveAdminOrderCommand,
+  isExplicitNavigationCommand,
+  resolveExplicitNavigationCommand,
+  resolveCatalogCategory,
+  resolveAdminProductEditRequest,
+  SITE_CAPABILITY_REGISTRY,
+} from '../lib/alphaMatxCapabilities'
 
 const speechLanguages = [
-  { value: 'auto', label: 'Auto' },
+  { value: 'auto', label: 'Auto-detect' },
   { value: 'roman-urdu', label: 'Roman Urdu' },
-  { value: 'hi-IN', label: 'Hindi' },
+  { value: 'ur-PK', label: 'Urdu' },
   { value: 'en-US', label: 'English' },
+  { value: 'hi-IN', label: 'Hindi' },
+  { value: 'pa-IN', label: 'Punjabi' },
+  { value: 'ar-SA', label: 'Arabic' },
+  { value: 'bn-BD', label: 'Bengali' },
+  { value: 'es-ES', label: 'Spanish' },
+  { value: 'fr-FR', label: 'French' },
+  { value: 'zh-CN', label: 'Chinese' },
+  { value: 'de-DE', label: 'German (Deutsch)' },
+  { value: 'it-IT', label: 'Italian (Italiano)' },
+  { value: 'pt-PT', label: 'Portuguese (Português)' },
+  { value: 'pt-BR', label: 'Portuguese — Brazil' },
+  { value: 'ru-RU', label: 'Russian (Русский)' },
+  { value: 'tr-TR', label: 'Turkish (Türkçe)' },
+  { value: 'fa-IR', label: 'Persian/Farsi (فارسی)' },
+  { value: 'nl-NL', label: 'Dutch (Nederlands)' },
+  { value: 'sv-SE', label: 'Swedish (Svenska)' },
+  { value: 'no-NO', label: 'Norwegian (Norsk)' },
+  { value: 'da-DK', label: 'Danish (Dansk)' },
+  { value: 'fi-FI', label: 'Finnish (Suomi)' },
+  { value: 'pl-PL', label: 'Polish (Polski)' },
+  { value: 'cs-CZ', label: 'Czech (Čeština)' },
+  { value: 'sk-SK', label: 'Slovak (Slovenčina)' },
+  { value: 'uk-UA', label: 'Ukrainian (Українська)' },
+  { value: 'el-GR', label: 'Greek (Ελληνικά)' },
+  { value: 'he-IL', label: 'Hebrew (עברית)' },
+  { value: 'sw-KE', label: 'Swahili (Kiswahili)' },
+  { value: 'id-ID', label: 'Indonesian (Bahasa Indonesia)' },
+  { value: 'ms-MY', label: 'Malay (Bahasa Melayu)' },
+  { value: 'th-TH', label: 'Thai (ไทย)' },
+  { value: 'vi-VN', label: 'Vietnamese (Tiếng Việt)' },
+  { value: 'ja-JP', label: 'Japanese (日本語)' },
+  { value: 'ko-KR', label: 'Korean (한국어)' },
+  { value: 'ta-IN', label: 'Tamil (தமிழ்)' },
+  { value: 'te-IN', label: 'Telugu (తెలుగు)' },
+  { value: 'mr-IN', label: 'Marathi (मराठी)' },
+  { value: 'gu-IN', label: 'Gujarati (ગુજરાતી)' },
+  { value: 'kn-IN', label: 'Kannada (ಕನ್ನಡ)' },
+  { value: 'ml-IN', label: 'Malayalam (മലയാളം)' },
+  { value: 'ne-NP', label: 'Nepali (नेपाली)' },
+  { value: 'si-LK', label: 'Sinhala (සිංහල)' },
+  { value: 'my-MM', label: 'Burmese (မြန်မာ)' },
+  { value: 'km-KH', label: 'Khmer (ខ្មែរ)' },
+  { value: 'lo-LA', label: 'Lao (ລາວ)' },
+  { value: 'fil-PH', label: 'Filipino (Tagalog)' },
+  { value: 'am-ET', label: 'Amharic (አማርኛ)' },
+  { value: 'ha-NG', label: 'Hausa' },
+  { value: 'yo-NG', label: 'Yoruba' },
+  { value: 'zu-ZA', label: 'Zulu (isiZulu)' },
 ]
 const geminiSpeechVoices = [
   { value: 'Aoede', label: 'Aoede · Warm' },
@@ -95,6 +155,13 @@ const getAdminNavigationPattern = (terms) => {
 
 const getLocalAdminSection = (value) => {
   const text = value.toLowerCase().trim()
+  if (/orders?|آرڈر/.test(text) && /(open|show|go to|kholo|khol do|dikhao|dikhayen|section|wala)/i.test(text)) return 'orders'
+  if (/products?|پروڈکٹ|مصنوعات/.test(text) && /(open|show|go to|kholo|khol do|dikhao|dikhayen|section|wala)/i.test(text)) return 'products'
+  if (/seller requests?|سیلر/.test(text) && /(open|show|go to|kholo|khol do|dikhao|dikhayen|section|wala)/i.test(text)) return 'seller-requests'
+  if (/sales?|revenue|سیلز/.test(text) && /(open|show|go to|kholo|khol do|dikhao|dikhayen|section|wala)/i.test(text)) return 'sales'
+  if (/users?|customers?|customers?/.test(text) && /(open|show|go to|kholo|khol do|dikhao|dikhayen|section|wala)/i.test(text)) return 'users'
+  if (/complaints?|شکایت/.test(text) && /(open|show|go to|kholo|khol do|dikhao|dikhayen|section|wala)/i.test(text)) return 'complaints'
+  if (/dashboard|admin panel|ڈیش بورڈ|اوورویو/.test(text) && /(open|show|go to|kholo|khol do|dikhao|dikhayen|section|wala)/i.test(text)) return 'overview'
   const sectionCommands = [
     { section: 'overview', pattern: getAdminNavigationPattern('overview|dashboard|home') },
     { section: 'orders', pattern: getAdminNavigationPattern('orders?|order list') },
@@ -116,10 +183,22 @@ const getLocalAdminSection = (value) => {
   return ''
 }
 
+const getLocalSellerSection = (value) => {
+  const text = value.toLowerCase()
+  const dashboardCommand = /(?:open|show|go to|kholo|khol do|dikhao|dikhayen)\b/
+  if (!dashboardCommand.test(text) && !/seller (?:dashboard|workspace|panel)|سیلر ڈیش بورڈ/.test(text)) return ''
+  if (/seller dashboard|seller workspace|seller panel|سیلر ڈیش بورڈ/.test(text)) return 'overview'
+  if (/seller.*(?:product|listing)|(?:product|listing).*seller|مصنوعات|پروڈکٹ/.test(text)) return 'products'
+  if (/category request|seller.*categories|کیٹیگری/.test(text)) return 'categoryRequests'
+  if (/coupon|کپن/.test(text)) return 'coupons'
+  if (/purchase|supplier|خریداری/.test(text)) return 'purchases'
+  if (/order|آرڈر/.test(text)) return 'orders'
+  if (/complaint|شکایت/.test(text)) return 'complaints'
+  return ''
+}
+
 const getSpeechLocale = (text, selectedLanguage) => {
   if (selectedLanguage === 'roman-urdu') return 'ur-PK'
-  if (selectedLanguage === 'hi-IN') return 'hi-IN'
-  if (selectedLanguage === 'en-US') return 'en-US'
   if (selectedLanguage !== 'auto') return selectedLanguage
   if (/[\u0A00-\u0A7F]/.test(text)) return 'pa-IN'
   if (/[\u0900-\u097F]/.test(text)) return 'hi-IN'
@@ -132,7 +211,7 @@ const getSpeechLocale = (text, selectedLanguage) => {
   if (/\b(?:mujhe|chahiye|dikhao|dikhayen|batao|kya|kaise|kyun|hai|hain|hy|acha|yaar|kar(?:na|do|dein)|aur|mein|mera|meri)\b/i.test(text)) {
     return 'ur-PK'
   }
-  return navigator.language || 'en-US'
+  return 'auto'
 }
 
 const enforceRomanUrduScript = (text, mode = 'auto') => {
@@ -220,17 +299,30 @@ const conciseRomanUrduReply = (text) => {
 
 const AlphaMatxAgent = () => {
   const { user } = useAuth()
-  const [open, setOpen] = useState(false)
+  const [displayMode, setDisplayMode] = useState(() => {
+    const savedMode = localStorage.getItem('alpha-matx-display-mode')
+    if (['expanded', 'compact'].includes(savedMode)) return savedMode
+    return window.matchMedia('(min-width: 1101px)').matches ? 'expanded' : 'hidden'
+  })
+  const open = displayMode !== 'hidden'
+  const setOpen = (nextOpen) => setDisplayMode(nextOpen ? 'expanded' : 'hidden')
   return <AlphaMatxAgentPanel
     key={`${user?._id || 'guest'}-${user?.role || ''}-${user?.accountType || ''}`}
     user={user}
     open={open}
     setOpen={setOpen}
+    displayMode={displayMode}
+    setDisplayMode={setDisplayMode}
   />
 }
 
-const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
-  const { addToCart } = useCart()
+const AlphaMatxAgentPanel = ({ user, open, setOpen, displayMode, setDisplayMode }) => {
+  const {
+    items: cartItems,
+    addToCart,
+    setQuantity,
+    removeFromCart,
+  } = useCart()
   const navigate = useNavigate()
   const location = useLocation()
   const chatStorageKey = `alpha-matx-chat-history:${user?._id || 'guest'}:${user?.role || 'customer'}:${user?.accountType || 'standard'}`
@@ -260,6 +352,8 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const [voiceMessage, setVoiceMessage] = useState('')
   const [liveVoice, setLiveVoice] = useState(false)
   const [liveAgentStatus, setLiveAgentStatus] = useState('idle')
+  const [liveMuted, setLiveMuted] = useState(false)
+  const [taskActivity, setTaskActivity] = useState({ phase: 'idle', label: 'Ready', context: '' })
   const [isUserSpeaking, setIsUserSpeaking] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [viewportSize, setViewportSize] = useState(() => ({
@@ -267,56 +361,35 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     offsetTop: typeof window === 'undefined' ? 0 : window.visualViewport?.offsetTop || 0,
   }))
   const [pendingSellerDraft, setPendingSellerDraft] = useState(null)
+  const [pendingComplaintDraft, setPendingComplaintDraft] = useState(null)
+  const [pendingReviewDraft, setPendingReviewDraft] = useState(null)
   const [adminUnreadCount, setAdminUnreadCount] = useState(0)
   const [adminBriefingSummary, setAdminBriefingSummary] = useState(null)
   const listRef = useRef(null)
   const inputRef = useRef(null)
   const panelRef = useRef(null)
   const launcherRef = useRef(null)
-  const userSpeechSilenceTimerRef = useRef(null)
-  const geminiSpeechCaptureRef = useRef({
-    stream: null,
-    starting: false,
-    recorder: null,
-    audioContext: null,
-    audioSource: null,
-    analyser: null,
-    frameId: 0,
-    silenceTimerId: 0,
-    chunks: [],
-    voiceActivityLevels: [],
-    sessionId: 0,
-    recordingStartedAt: 0,
-  })
-  const geminiTranscriptionControllerRef = useRef(null)
+  const liveVoiceClientRef = useRef(null)
+  const liveVoiceStartingRef = useRef(false)
+  const liveTranscriptMessageRefs = useRef({ userId: '', assistantId: '', lastRole: '' })
+  const liveTranscriptTextRefs = useRef({ user: '', assistant: '' })
   const abortControllerRef = useRef(null)
-  const lastFinalTranscriptRef = useRef({ text: '', time: 0 })
-  const lastSentTranscriptRef = useRef({ text: '', time: 0 })
-  const nativeAudioRef = useRef(null)
-  const nativeAudioUrlRef = useRef('')
-  const nativeUtteranceRef = useRef(null)
-  const nativeSpeechRecognitionRef = useRef(null)
-  const nativeSpeechRecognitionSessionRef = useRef(0)
-  const nativeSpeechRecognitionDisabledRef = useRef(false)
-  const nativeSpeechRecognitionFallbackRef = useRef(false)
+  const speechAudioRef = useRef(null)
+  const speechAudioUrlRef = useRef('')
   const speechQueueRef = useRef([])
   const speechQueueActiveRef = useRef(false)
   const streamingSpeechBufferRef = useRef('')
   const speechFetchControllerRef = useRef(null)
   const speechRequestIdRef = useRef(0)
-  const assistantSpeechEndedAtRef = useRef(0)
   const sendMessageRef = useRef(null)
   const startLiveVoiceCaptureRef = useRef(null)
   const stopLiveVoiceCaptureRef = useRef(null)
-  const startGeminiSpeechCaptureRef = useRef(null)
-  const stopGeminiSpeechCaptureRef = useRef(null)
   const speakRef = useRef(null)
   const isLiveRef = useRef(false)
   const liveVoiceRef = isLiveRef
   const conversationBusyRef = useRef(false)
   const turnLockRef = useRef(false)
   const speechActiveRef = useRef(false)
-  const assistantSpeechTextRef = useRef('')
   const rateLimitedUntilRef = useRef(0)
   const voiceEnabledRef = useRef(voiceEnabled)
   const chatLongPressTimerRef = useRef(null)
@@ -338,6 +411,17 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   useEffect(() => {
     voiceEnabledRef.current = voiceEnabled
   }, [voiceEnabled])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('alpha-matx-display-mode', displayMode)
+    } catch (storageError) {
+      console.warn('Alpha_MATX display preference could not be saved.', storageError)
+    }
+    const root = document.getElementById('root')
+    root?.classList.toggle('has-expanded-agent', displayMode === 'expanded' && !isAdmin)
+    return () => root?.classList.remove('has-expanded-agent')
+  }, [displayMode, isAdmin])
 
   useEffect(() => {
     const visualViewport = window.visualViewport
@@ -363,23 +447,19 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
   }, [])
 
-  const stopNativeSpeech = () => {
+  const stopSpeechPlayback = () => {
     speechRequestIdRef.current += 1
     speechFetchControllerRef.current?.abort()
     speechFetchControllerRef.current = null
-    nativeAudioRef.current?.pause()
-    if (nativeAudioRef.current) nativeAudioRef.current.currentTime = 0
-    if (nativeAudioRef.current) {
-      nativeAudioRef.current.removeAttribute('src')
-      nativeAudioRef.current.load()
+    const audio = speechAudioRef.current
+    if (audio) {
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load()
     }
-    nativeAudioRef.current = null
-    if (nativeUtteranceRef.current) {
-      window.speechSynthesis?.cancel()
-      nativeUtteranceRef.current = null
-    }
-    if (nativeAudioUrlRef.current) URL.revokeObjectURL(nativeAudioUrlRef.current)
-    nativeAudioUrlRef.current = ''
+    speechAudioRef.current = null
+    if (speechAudioUrlRef.current) URL.revokeObjectURL(speechAudioUrlRef.current)
+    speechAudioUrlRef.current = ''
   }
 
   const clearSpeechQueue = () => {
@@ -393,7 +473,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       || speechQueueActiveRef.current
       || conversationBusyRef.current
     if (!wasBusy) return
-    if (speechActiveRef.current) stopNativeSpeech()
+    if (speechActiveRef.current) stopSpeechPlayback()
     clearSpeechQueue()
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
@@ -411,9 +491,34 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   }, [messages, busy, open])
 
   const persistedChatSessions = useMemo(() => {
+    const saveProductReferences = (products) => (
+      Array.isArray(products)
+        ? products.slice(0, 6).flatMap((product) => (
+          typeof product?.slug === 'string'
+            ? [{
+              _id: String(product._id || ''),
+              slug: product.slug,
+              name: typeof product.name === 'string' ? product.name : '',
+              imageUrl: typeof product.imageUrl === 'string' ? product.imageUrl : '',
+              price: Number.isFinite(Number(product.price)) ? Number(product.price) : 0,
+              sizes: Array.isArray(product.sizes) ? product.sizes.filter((size) => typeof size === 'string').slice(0, 20) : [],
+              colors: Array.isArray(product.colors)
+                ? product.colors.filter((color) => typeof color?.name === 'string').slice(0, 20)
+                : [],
+            }]
+            : []
+        ))
+        : []
+    )
     const safeMessages = messages
       .filter((entry) => ['user', 'assistant'].includes(entry.role) && typeof entry.content === 'string')
-      .map(({ id, role, content }) => ({ id, role, content }))
+      .map(({ id, role, content, products, relatedProducts }) => ({
+        id,
+        role,
+        content,
+        ...(products?.length ? { products: saveProductReferences(products) } : {}),
+        ...(relatedProducts?.length ? { relatedProducts: saveProductReferences(relatedProducts) } : {}),
+      }))
       .slice(-100)
     const lastMessageTime = Number(messages.at(-1)?.id?.split('-')[0])
     return chatSessions.map((chat) => chat.id === selectedChatId
@@ -440,413 +545,1070 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     return () => window.clearTimeout(timer)
   }, [persistedChatSessions, chatStorageKey])
 
-  const markUserSpeechActivity = (active, decayMs = 0) => {
-    window.clearTimeout(userSpeechSilenceTimerRef.current)
-    setIsUserSpeaking(active)
-    if (active && decayMs > 0) {
-      userSpeechSilenceTimerRef.current = window.setTimeout(() => {
-        setIsUserSpeaking(false)
-      }, decayMs)
+  const markUserSpeechActivity = (active) => setIsUserSpeaking(active)
+
+  const addLiveTranscript = (role, text) => {
+    if (!text?.trim()) return
+    const refs = liveTranscriptMessageRefs.current
+    if (role === 'user' && refs.lastRole === 'assistant') {
+      refs.userId = ''
+      refs.assistantId = ''
+      liveTranscriptTextRefs.current = { user: '', assistant: '' }
     }
+    refs.lastRole = role
+    const messageId = role === 'user'
+      ? (refs.userId ||= `${Date.now()}-live-user`)
+      : (refs.assistantId ||= `${Date.now()}-live-assistant`)
+    liveTranscriptTextRefs.current[role] += text
+    const content = liveTranscriptTextRefs.current[role]
+    setMessages((current) => {
+      const exists = current.some((entry) => entry.id === messageId)
+      return exists
+        ? current.map((entry) => entry.id === messageId ? { ...entry, content } : entry)
+        : [...current, { id: messageId, role, content }]
+    })
   }
 
-  const stopGeminiSpeechCapture = () => {
-    const capture = geminiSpeechCaptureRef.current
-    capture.sessionId += 1
-    capture.starting = false
-    window.cancelAnimationFrame(capture.frameId)
-    window.clearTimeout(capture.silenceTimerId)
-    geminiTranscriptionControllerRef.current?.abort()
-    geminiTranscriptionControllerRef.current = null
-    if (capture.recorder) {
-      capture.recorder.onstop = null
-      if (capture.recorder.state !== 'inactive') capture.recorder.stop()
+  const appendShoppingResult = (content, products = []) => {
+    setMessages((current) => [...current, {
+      id: `${Date.now()}-shopping-tool`,
+      role: 'assistant',
+      content,
+      products,
+    }])
+  }
+
+  const waitForAppRoute = async (expectedPath, previousHref = '') => {
+    const expectedUrl = expectedPath
+      ? new URL(expectedPath, window.location.origin)
+      : null
+    for (let attempt = 0; attempt < 90; attempt += 1) {
+      const currentUrl = new URL(window.location.href)
+      const matchesExpected = expectedUrl
+        && currentUrl.pathname === expectedUrl.pathname
+        && currentUrl.search === expectedUrl.search
+        && currentUrl.hash === expectedUrl.hash
+      if (matchesExpected || (!expectedUrl && currentUrl.href !== previousHref)) {
+        return `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 16))
     }
-    capture.recorder = null
-    capture.chunks = []
-    capture.voiceActivityLevels = []
-    capture.stream?.getTracks().forEach((track) => track.stop())
-    capture.stream = null
-    capture.audioSource = null
-    capture.analyser = null
-    if (capture.audioContext && capture.audioContext.state !== 'closed') {
-      capture.audioContext.close().catch((audioError) => {
-        console.warn('Gemini microphone audio context could not close.', audioError)
+    const actualPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    throw new Error(expectedPath
+      ? `Navigation did not reach ${expectedPath}; the application is at ${actualPath}.`
+      : 'There is no previous in-app page to return to.')
+  }
+
+  const getTaskLabel = (toolName, args) => {
+    if (toolName === 'open_category' || toolName === 'get_products_by_category') {
+      return `Opening ${args.category || args.department || 'category'}`
+    }
+    if (toolName === 'navigate_to' || toolName === 'navigate_store') {
+      return `Opening ${String(args.destination || 'page').replace(/-/g, ' ')}`
+    }
+    if (toolName === 'open_product') return `Opening ${args.productSlug || 'product'}`
+    if (toolName === 'buy_now') return `Starting Buy Now for ${args.productSlug || 'product'}`
+    if (toolName === 'search_products') return `Searching ${args.query || 'products'}`
+    if (toolName === 'filter_products' || toolName === 'apply_filter') return 'Applying product filters'
+    if (toolName === 'change_sort' || toolName === 'sort_products') return 'Changing product sort'
+    if (toolName === 'select_product_variant') return 'Selecting product options'
+    if (toolName === 'add_to_cart') return 'Adding to cart'
+    if (toolName === 'remove_from_cart') return 'Removing from cart'
+    if (toolName === 'update_cart_quantity') return 'Updating cart quantity'
+    if (toolName === 'fill_checkout_fields') return 'Filling checkout details'
+    if (toolName === 'update_profile') return 'Updating profile settings'
+    if (toolName === 'review_checkout') return 'Reviewing checkout'
+    if (toolName.startsWith('scroll_')) return 'Scrolling the page'
+    return 'Finding catalog information'
+  }
+
+  const executeShoppingToolImplementation = async (toolName, args = {}) => {
+    if (toolName === 'open_seller_dashboard' || toolName === 'seller_dashboard_action') {
+      if (!isSeller) throw new Error('Seller Dashboard actions require a seller account.')
+      const mutationActions = new Set(['create_product', 'update_product', 'set_product_visibility', 'create_coupon', 'set_coupon_active', 'request_category', 'create_purchase', 'record_purchase_payment', 'update_order_item_status'])
+      if (mutationActions.has(args.action) && args.confirmed !== true) {
+        throw new Error('This seller dashboard action needs explicit confirmation before it can run.')
+      }
+      const parsePayload = () => {
+        if (!args.payload) return {}
+        try {
+          const payload = typeof args.payload === 'string' ? JSON.parse(args.payload) : args.payload
+          if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('invalid')
+          return payload
+        } catch {
+          throw new Error('Provide action fields as valid JSON payload.')
+        }
+      }
+      if (['dashboard', 'briefing', 'refresh'].includes(args.action)) {
+        const [dashboard, purchases, requests] = await Promise.all([
+          apiRequest('/products/seller/dashboard', { auth: true }),
+          apiRequest('/products/seller/purchases', { auth: true }),
+          apiRequest('/products/seller/categories/requests', { auth: true }),
+        ])
+        return createToolSuccess('seller-dashboard', args.action === 'briefing' ? 'briefed' : 'read', { dashboard, purchases, requests })
+      }
+      if (args.action === 'generate_listing_copy') {
+        return createToolSuccess('seller-listing-copy', 'generated', await apiRequest('/ai/seller/product-copy', { method: 'POST', auth: true, body: parsePayload() }))
+      }
+      if (args.action === 'check_listing') {
+        return createToolSuccess('seller-listing', 'checked', await apiRequest('/ai/seller/product-check', { method: 'POST', auth: true, body: parsePayload() }))
+      }
+      if (args.action === 'create_product' || args.action === 'update_product') {
+        const payload = parsePayload()
+        const id = payload.productId || payload.id
+        const data = await apiRequest(args.action === 'create_product' ? '/products/seller' : `/products/seller/${encodeURIComponent(id)}`, {
+          method: args.action === 'create_product' ? 'POST' : 'PATCH', auth: true, body: payload,
+        })
+        return createToolSuccess('seller-product', args.action === 'create_product' ? 'created' : 'updated', data)
+      }
+      if (args.action === 'set_product_visibility') {
+        const payload = parsePayload()
+        const data = await apiRequest(`/products/seller/${encodeURIComponent(payload.productId || payload.id)}/visibility`, {
+          method: 'PATCH', auth: true, body: { isActive: Boolean(payload.isActive) },
+        })
+        return createToolSuccess('seller-product', 'visibility-updated', data)
+      }
+      if (args.action === 'create_coupon') {
+        return createToolSuccess('seller-coupon', 'created', await apiRequest('/coupons/seller', { method: 'POST', auth: true, body: parsePayload() }))
+      }
+      if (args.action === 'set_coupon_active') {
+        const payload = parsePayload()
+        const data = await apiRequest(`/coupons/seller/${encodeURIComponent(payload.couponId || payload.id)}`, {
+          method: 'PATCH', auth: true, body: { isActive: Boolean(payload.isActive) },
+        })
+        return createToolSuccess('seller-coupon', 'updated', data)
+      }
+      if (args.action === 'request_category') {
+        return createToolSuccess('seller-category-request', 'submitted', await apiRequest('/products/seller/categories/requests', { method: 'POST', auth: true, body: parsePayload() }))
+      }
+      if (args.action === 'create_purchase') {
+        return createToolSuccess('seller-purchase', 'created', await apiRequest('/products/seller/purchases', { method: 'POST', auth: true, body: parsePayload() }))
+      }
+      if (args.action === 'record_purchase_payment') {
+        const payload = parsePayload()
+        const data = await apiRequest(`/products/seller/purchases/${encodeURIComponent(payload.purchaseId || payload.id)}/payments`, {
+          method: 'POST', auth: true, body: payload,
+        })
+        return createToolSuccess('seller-purchase', 'payment-recorded', data)
+      }
+      if (args.action === 'update_order_item_status') {
+        const payload = parsePayload()
+        const data = await apiRequest(`/orders/seller/${encodeURIComponent(payload.orderId)}/products/${encodeURIComponent(payload.productId)}/status`, {
+          method: 'PATCH', auth: true, body: { status: payload.status },
+        })
+        return createToolSuccess('seller-order-item', 'status-updated', data)
+      }
+      const sectionMap = {
+        overview: 'overview',
+        products: 'products',
+        'category-requests': 'categoryRequests',
+        coupons: 'coupons',
+        purchases: 'purchases',
+        orders: 'orders',
+        complaints: 'complaints',
+      }
+      const actionSections = {
+        open_products: 'products',
+        open_category_requests: 'categoryRequests',
+        open_coupons: 'coupons',
+        open_purchases: 'purchases',
+        open_orders: 'orders',
+        open_complaints: 'complaints',
+      }
+      const section = sectionMap[args.section] || actionSections[args.action] || sectionMap.overview
+      navigate(`/seller${section === 'overview' ? '' : `?section=${encodeURIComponent(section)}`}`)
+      await waitForAppRoute(section === 'overview' ? '/seller' : `/seller?section=${encodeURIComponent(section)}`)
+      return createToolSuccess('seller-dashboard', 'navigated', { section, resultingState: location.pathname })
+    }
+
+    if (toolName === 'open_admin_dashboard' || toolName === 'admin_dashboard_action') {
+      if (!isAdmin) throw new Error('Admin Dashboard actions require an administrator account.')
+      const mutationActions = new Set(['review_seller_product', 'review_category_request', 'create_product', 'update_product', 'delete_product', 'create_purchase', 'record_purchase_payment', 'update_customer', 'set_customer_active', 'archive_customer', 'delete_customer', 'restore_customer', 'save_contact_settings', 'test_email', 'create_coupon', 'set_coupon_active', 'delete_coupon', 'create_sale', 'cancel_sale', 'update_order_status', 'update_payment_status', 'update_complaint_status', 'reply_complaint', 'settle_order'])
+      if (mutationActions.has(args.action) && args.confirmed !== true) throw new Error('This admin dashboard action needs explicit confirmation before it can run.')
+      const parsePayload = () => {
+        if (!args.payload) return {}
+        try {
+          const payload = typeof args.payload === 'string' ? JSON.parse(args.payload) : args.payload
+          if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('invalid')
+          return payload
+        } catch {
+          throw new Error('Provide action fields as valid JSON payload.')
+        }
+      }
+      if (['dashboard', 'briefing', 'refresh'].includes(args.action)) {
+        const [overview, products, users, orders] = await Promise.all([
+          apiRequest('/admin/overview', { auth: true }), apiRequest('/products/admin', { auth: true }),
+          apiRequest('/auth/admin/users', { auth: true }), apiRequest('/orders/admin', { auth: true }),
+        ])
+        return createToolSuccess('admin-dashboard', args.action === 'briefing' ? 'briefed' : 'read', { overview, products, users, orders })
+      }
+      if (args.action === 'review_seller_product') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-product', 'reviewed', await apiRequest(`/products/admin/${encodeURIComponent(payload.productId || payload.id)}/approval`, { method: 'PATCH', auth: true, body: payload }))
+      }
+      if (args.action === 'review_category_request') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-category-request', 'reviewed', await apiRequest(`/products/admin/categories/requests/${encodeURIComponent(payload.requestId || payload.id)}`, { method: 'PATCH', auth: true, body: payload }))
+      }
+      if (args.action === 'create_product' || args.action === 'update_product') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-product', args.action === 'create_product' ? 'created' : 'updated', await apiRequest(args.action === 'create_product' ? '/products/admin' : `/products/admin/${encodeURIComponent(payload.productId || payload.id)}`, { method: args.action === 'create_product' ? 'POST' : 'PATCH', auth: true, body: payload }))
+      }
+      if (args.action === 'delete_product') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-product', 'deleted', await apiRequest(`/products/admin/${encodeURIComponent(payload.productId || payload.id)}`, { method: 'DELETE', auth: true }))
+      }
+      if (args.action === 'create_purchase') return createToolSuccess('admin-purchase', 'created', await apiRequest('/admin/purchases', { method: 'POST', auth: true, body: parsePayload() }))
+      if (args.action === 'record_purchase_payment') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-purchase', 'payment-recorded', await apiRequest(`/admin/purchases/${encodeURIComponent(payload.purchaseId || payload.id)}/payments`, { method: 'POST', auth: true, body: payload }))
+      }
+      if (['update_customer', 'set_customer_active', 'restore_customer'].includes(args.action)) {
+        const payload = parsePayload()
+        return createToolSuccess('admin-user', 'updated', await apiRequest(`/auth/admin/users/${encodeURIComponent(payload.userId || payload.id)}`, { method: 'PATCH', auth: true, body: args.action === 'restore_customer' ? { isActive: true } : payload }))
+      }
+      if (['archive_customer', 'delete_customer'].includes(args.action)) {
+        const payload = parsePayload()
+        return createToolSuccess('admin-user', args.action === 'delete_customer' ? 'deleted' : 'archived', await apiRequest(`/auth/admin/users/${encodeURIComponent(payload.userId || payload.id)}`, { method: 'DELETE', auth: true, body: { mode: args.action === 'delete_customer' ? 'permanent' : 'archive' } }))
+      }
+      if (args.action === 'save_contact_settings') return createToolSuccess('admin-contact-settings', 'saved', await apiRequest('/settings/contact', { method: 'PUT', auth: true, body: parsePayload() }))
+      if (args.action === 'test_email') return createToolSuccess('admin-email', 'tested', await apiRequest('/admin/email/test', { method: 'POST', auth: true }))
+      if (args.action === 'create_coupon') return createToolSuccess('admin-coupon', 'created', await apiRequest('/coupons/admin', { method: 'POST', auth: true, body: parsePayload() }))
+      if (args.action === 'set_coupon_active') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-coupon', 'updated', await apiRequest(`/coupons/admin/${encodeURIComponent(payload.couponId || payload.id)}`, { method: 'PATCH', auth: true, body: { isActive: Boolean(payload.isActive) } }))
+      }
+      if (args.action === 'delete_coupon') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-coupon', 'deleted', await apiRequest(`/coupons/admin/${encodeURIComponent(payload.couponId || payload.id)}`, { method: 'DELETE', auth: true }))
+      }
+      if (args.action === 'create_sale') return createToolSuccess('admin-sale', 'created', await apiRequest('/sales/admin', { method: 'POST', auth: true, body: parsePayload() }))
+      if (args.action === 'cancel_sale') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-sale', 'cancelled', await apiRequest(`/sales/admin/${encodeURIComponent(payload.productId)}/${encodeURIComponent(payload.saleId)}/cancel`, { method: 'PATCH', auth: true }))
+      }
+      if (args.action === 'update_order_status') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-order', 'status-updated', await apiRequest(`/orders/admin/${encodeURIComponent(payload.orderId || payload.id)}/status`, { method: 'PATCH', auth: true, body: { status: payload.status } }))
+      }
+      if (args.action === 'update_payment_status') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-order', 'payment-status-updated', await apiRequest(`/orders/admin/${encodeURIComponent(payload.orderId || payload.id)}/payment-status`, { method: 'PATCH', auth: true, body: { paymentStatus: payload.paymentStatus } }))
+      }
+      if (args.action === 'update_complaint_status') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-complaint', 'status-updated', await apiRequest(`/admin/complaints/${encodeURIComponent(payload.complaintId || payload.id)}/status`, { method: 'PATCH', auth: true, body: { status: payload.status } }))
+      }
+      if (args.action === 'reply_complaint') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-complaint', 'replied', await apiRequest(`/admin/complaints/${encodeURIComponent(payload.complaintId || payload.id)}/replies`, { method: 'POST', auth: true, body: { message: payload.message } }))
+      }
+      if (args.action === 'settle_order') {
+        const payload = parsePayload()
+        return createToolSuccess('admin-settlement', 'recorded', await apiRequest(`/orders/admin/${encodeURIComponent(payload.orderId)}/settlements/${encodeURIComponent(payload.sellerId)}`, { method: 'PATCH', auth: true, body: payload }))
+      }
+      const sectionMap = {
+        overview: 'overview',
+        products: 'products',
+        'seller-requests': 'sellerRequests',
+        orders: 'orders',
+        'daily-sales': 'sales',
+        sales: 'sales',
+        customers: 'customers',
+        coupons: 'coupons',
+        purchases: 'purchases',
+        complaints: 'complaints',
+        reviews: 'reviews',
+        contact: 'contact',
+        'cookie-consent': 'cookieConsent',
+      }
+      const actionSections = {
+        open_products: 'products',
+        open_seller_requests: 'sellerRequests',
+        open_orders: 'orders',
+        open_daily_sales: 'sales',
+        open_sales: 'sales',
+        open_customers: 'customers',
+        open_coupons: 'coupons',
+        open_purchases: 'purchases',
+        open_complaints: 'complaints',
+        open_reviews: 'reviews',
+        open_contact: 'contact',
+        open_cookie_consent: 'cookieConsent',
+      }
+      const section = sectionMap[args.section] || actionSections[args.action] || sectionMap.overview
+      navigate(`/admin${section === 'overview' ? '' : `?section=${encodeURIComponent(section)}`}`)
+      await waitForAppRoute(section === 'overview' ? '/admin' : `/admin?section=${encodeURIComponent(section)}`)
+      return createToolSuccess('admin-dashboard', 'navigated', { section, resultingState: location.pathname })
+    }
+
+    if (toolName === 'get_site_capabilities') {
+      return createToolSuccess('website-capabilities', 'available', { capabilities: SITE_CAPABILITY_REGISTRY })
+    }
+
+    if (toolName === 'get_departments') {
+      const departments = await apiRequest('/products/categories')
+      appendShoppingResult(`The store has ${departments.length} available department${departments.length === 1 ? '' : 's'}.`)
+      return createToolSuccess('departments', 'listed', {
+        departments: departments.map(({ name, slug, subcategories }) => ({
+          name, slug, subcategories: subcategories.map(({ name: categoryName, slug: categorySlug }) => ({ name: categoryName, slug: categorySlug })),
+        })),
       })
     }
-    capture.audioContext = null
-    capture.frameId = 0
-    capture.silenceTimerId = 0
-  }
 
-  const submitVoiceTranscript = (value) => {
-    const transcript = normalizeTranscript(typeof value === 'string' ? value : '')
-    if (!transcript) {
-      setVoiceMessage('I did not catch that. Please speak a little closer to the microphone.')
-      setLiveAgentStatus('listening')
-      return false
+    if (toolName === 'get_categories' || toolName === 'get_subcategories') {
+      const departments = await apiRequest('/products/categories')
+      const departmentHint = typeof args.department === 'string' ? args.department.trim().toLowerCase() : ''
+      const matches = departmentHint
+        ? departments.filter((department) => (
+          department.slug.toLowerCase() === departmentHint
+          || department.name.toLowerCase() === departmentHint
+        ))
+        : departments
+      const categories = matches.flatMap((department) => (
+        (department.subcategories || []).map((subcategory) => ({
+          department: department.name,
+          departmentSlug: department.slug,
+          name: subcategory.name,
+          slug: subcategory.slug,
+        }))
+      ))
+      appendShoppingResult(categories.length
+        ? `I found ${categories.length} available category option${categories.length === 1 ? '' : 's'}.`
+        : 'No matching category was found.')
+      return createToolSuccess('categories', 'listed', { categories })
     }
-    if (isNonSpeechTranscript(transcript) || isAssistantSpeechEcho(transcript, assistantSpeechTextRef.current)) {
-      setVoiceMessage('Listening…')
-      setLiveAgentStatus('listening')
-      return false
-    }
-    const now = Date.now()
-    if (
-      lastFinalTranscriptRef.current.text.toLowerCase() === transcript.toLowerCase()
-      && now - lastFinalTranscriptRef.current.time < 2500
-    ) return false
-    lastFinalTranscriptRef.current = { text: transcript, time: now }
-    setMessage(transcript)
-    setVoiceMessage('Heard you. Thinking…')
-    setLiveAgentStatus('thinking')
-    sendMessageRef.current?.(null, transcript)
-    return true
-  }
 
-  const transcribeGeminiSpeech = async (blob, sessionId) => {
-    if (blob.size < 1200 || !liveVoiceRef.current) return
-    const capture = geminiSpeechCaptureRef.current
-    if (capture.sessionId !== sessionId) return
-    const cooldownSeconds = Math.ceil((rateLimitedUntilRef.current - Date.now()) / 1000)
-    if (cooldownSeconds > 0) {
-      setVoiceMessage(`Please wait ${cooldownSeconds}s before trying voice again.`)
-      setLiveAgentStatus('listening')
-      return
-    }
-    const controller = new AbortController()
-    geminiTranscriptionControllerRef.current = controller
-    setVoiceMessage('Gemini is transcribing your voice…')
-
-    try {
-      const bytes = new Uint8Array(await blob.arrayBuffer())
-      let binary = ''
-      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+    if (toolName === 'navigate_to') {
+      const destinations = {
+        home: '/', shop: '/#shop', cart: '/cart', checkout: '/checkout?cart=1',
+        orders: '/orders', favorites: '/favorites', contact: '/contact', guides: '/guides',
+        'top-selling': '/top-selling', trending: '/trending', 'new-arrivals': '/new-arrivals',
+        featured: '/featured', 'hot-sale': '/hot-sale', 'most-recommended': '/most-recommended',
       }
-      const response = await fetch(`${API_URL}/ai/transcribe`, {
+      const destination = destinations[args.destination]
+      if (!destination) throw new Error('That website page is not registered.')
+      navigate(destination)
+      const resultingState = await waitForAppRoute(destination)
+      return createToolSuccess(args.destination, 'navigated', { path: destination, resultingState })
+    }
+
+    if (toolName === 'open_category') {
+      const departments = await apiRequest('/products/categories')
+      const category = typeof args.category === 'string' ? args.category : ''
+      const department = typeof args.department === 'string' ? args.department : ''
+      const resolved = resolveCatalogCategory(departments, category, department)
+      if (!resolved) throw new Error('That department or category is not available in the approved catalog.')
+      if (resolved.type === 'ambiguous') throw new Error(`That category name matches multiple departments. Options: ${resolved.matches.map((match) => match.department.name).join(', ')}.`)
+      navigate(resolved.path)
+      const resultingState = await waitForAppRoute(resolved.path)
+      return createToolSuccess(resolved.type === 'subcategory' ? resolved.subcategory.name : resolved.department.name, resultingState, { path: resolved.path })
+    }
+
+    if (toolName === 'go_back') {
+      const previousHref = window.location.href
+      if (!Number.isInteger(window.history.state?.idx) || window.history.state.idx < 1) {
+        throw new Error('There is no previous in-app page to return to.')
+      }
+      navigate(-1)
+      const resultingState = await waitForAppRoute('', previousHref)
+      return createToolSuccess('previous-in-app-page', 'navigated-back', { resultingState })
+    }
+
+    if (toolName === 'scroll_page') {
+      const direction = args.direction || 'down'
+      const amount = Math.min(2400, Math.max(100, Number(args.amount) || 600))
+      const before = window.scrollY
+      if (direction === 'top') window.scrollTo({ top: 0, behavior: 'auto' })
+      else if (direction === 'bottom') window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'auto' })
+      else window.scrollBy({ top: direction === 'up' ? -amount : amount, behavior: 'smooth' })
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const reachedBoundary = direction === 'top'
+          ? window.scrollY <= 1
+          : direction === 'bottom'
+            ? window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2
+            : false
+        if (reachedBoundary || (direction !== 'top' && direction !== 'bottom' && Math.abs(window.scrollY - before) >= 1)) break
+        await new Promise((resolve) => window.setTimeout(resolve, 16))
+      }
+      const after = window.scrollY
+      const atBoundary = direction === 'top'
+        ? after <= 1
+        : direction === 'bottom'
+          ? after + window.innerHeight >= document.documentElement.scrollHeight - 2
+          : false
+      if (Math.abs(after - before) < 1 && !atBoundary) throw new Error('The page did not move when the scroll was requested.')
+      return createToolSuccess('website-page', 'scrolled', { direction, amount, moved: after - before, atBoundary })
+    }
+
+    if (toolName === 'scroll_container' || toolName === 'scroll_to_element') {
+      const target = args.target || 'page'
+      const element = target === 'page'
+        ? document.documentElement
+        : document.getElementById(target)
+          || document.querySelector(`[data-agent-scroll="${target}"]`)
+          || document.querySelector(`#${CSS.escape(target)}, [aria-label*="${CSS.escape(target)}" i]`)
+      if (!element) throw new Error(`The visible ${target} section is not available on this page.`)
+      if (toolName === 'scroll_to_element') {
+        element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        for (let attempt = 0; attempt < 30; attempt += 1) {
+          const bounds = element.getBoundingClientRect()
+          if (bounds.top >= -1 && bounds.top < window.innerHeight) break
+          await new Promise((resolve) => window.setTimeout(resolve, 16))
+        }
+        const bounds = element.getBoundingClientRect()
+        if (bounds.top < -1 || bounds.top >= window.innerHeight) throw new Error(`The ${target} section did not enter the visible page area.`)
+        return createToolSuccess(target, 'scrolled-to-element', { target, top: bounds.top })
+      }
+      const direction = args.direction || 'down'
+      const amount = Math.min(2400, Math.max(100, Number(args.amount) || 600))
+      const usePage = element === document.documentElement
+        || element === document.body
+        || element.scrollHeight <= element.clientHeight + 2
+      const before = usePage ? window.scrollY : element.scrollTop
+      const maxScroll = Math.max(0, usePage
+        ? document.documentElement.scrollHeight - window.innerHeight
+        : element.scrollHeight - element.clientHeight)
+      const scrollTarget = direction === 'top'
+        ? 0
+        : direction === 'bottom'
+          ? maxScroll
+          : before + (direction === 'up' ? -amount : amount)
+      const behavior = direction === 'top' || direction === 'bottom' ? 'auto' : 'smooth'
+      if (usePage) window.scrollTo({ top: scrollTarget, behavior })
+      else element.scrollTo({ top: scrollTarget, behavior })
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const position = usePage ? window.scrollY : element.scrollTop
+        const reachedBoundary = direction === 'top'
+          ? position <= 1
+          : direction === 'bottom'
+            ? position >= maxScroll - 2
+            : false
+        if (reachedBoundary || (direction !== 'top' && direction !== 'bottom' && Math.abs(position - before) >= 1)) break
+        await new Promise((resolve) => window.setTimeout(resolve, 16))
+      }
+      const after = usePage ? window.scrollY : element.scrollTop
+      const atBoundary = (direction === 'top' && after <= 1)
+        || (direction === 'bottom' && after >= maxScroll - 2)
+      if (Math.abs(after - before) < 1 && !atBoundary) throw new Error(`The ${target} section did not move when the scroll was requested.`)
+      return createToolSuccess(target, 'scrolled', { target, direction, moved: after - before, atBoundary })
+    }
+
+    if (toolName === 'click_visible_action') {
+      if (args.action === 'open_reviews') navigate(`${location.pathname}${location.search}#reviews`)
+      else {
+        let response = null
+        window.dispatchEvent(new CustomEvent('alpha-matx-site-action', { detail: { action: args.action, respond: (value) => { response = value } } }))
+        await new Promise((resolve) => window.requestAnimationFrame(resolve))
+        if (!response?.success) throw new Error(response?.reason || 'That visible action is not supported.')
+        return createToolSuccess(args.action, response.resultingState || 'clicked', response)
+      }
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      return createToolSuccess(args.action, 'clicked', {})
+    }
+
+    if (toolName === 'select_dropdown_option' || toolName === 'change_sort' || toolName === 'apply_filter' || toolName === 'filter_products' || toolName === 'sort_products') {
+      if (toolName === 'apply_filter' || toolName === 'filter_products') {
+        const params = buildCatalogSearchParams(args)
+        const nextLocation = `${location.pathname}${params.toString() ? `?${params.toString()}` : ''}${location.hash}`
+        navigate(nextLocation)
+        const resultingState = await waitForAppRoute(nextLocation)
+        return createToolSuccess('product-listing', 'filtered', { filters: args, resultingState })
+      }
+      const action = toolName === 'select_dropdown_option' ? args.control : 'sort'
+      const value = toolName === 'select_dropdown_option' ? args.value : args.sort
+      let response = null
+      window.dispatchEvent(new CustomEvent('alpha-matx-grid-action', {
+        detail: { action, value, respond: (valueResult) => { response = valueResult } },
+      }))
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      if (!response?.success) throw new Error(response?.reason || 'That product control is not available on this page.')
+      return createToolSuccess('product-listing', 'updated', { sort: value, category: value, ...response })
+    }
+
+    if (toolName === 'open_accordion') {
+      const target = args.target === 'reviews' ? 'reviews' : 'product-information'
+      const element = document.getElementById(target)
+      if (!element) throw new Error(`The ${target} section is not available on this page.`)
+      element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return createToolSuccess(target, 'opened', {})
+    }
+
+    if (toolName === 'select_product_variant') {
+      let response = null
+      window.dispatchEvent(new CustomEvent('alpha-matx-select-product-variant', {
+        detail: { ...args, respond: (value) => { response = value } },
+      }))
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      if (!response?.applied) throw new Error(response?.reason || 'That product variant could not be selected.')
+      return createToolSuccess('product-variant', 'selected', response)
+    }
+
+    if (toolName === 'get_product_details' || toolName === 'open_product' || toolName === 'get_product_variants' || toolName === 'get_related_products' || toolName === 'check_availability') {
+      const productSlug = typeof args.productSlug === 'string' ? args.productSlug.trim() : readCurrentProductSlug(location.pathname)
+      if (!productSlug) throw new Error('Open or select a product first.')
+      const product = await apiRequest(`/products/${encodeURIComponent(productSlug)}`)
+      if (toolName === 'get_product_details' || toolName === 'check_availability') {
+        return createToolSuccess(product.name, 'read', {
+          slug: product.slug,
+          price: product.price,
+          stock: product.stock,
+          available: product.stock > 0,
+          sizes: product.sizes || [],
+          colors: (product.colors || []).filter((color) => color.isAvailable !== false).map((color) => color.name),
+          description: product.description,
+        })
+      }
+      if (toolName === 'get_product_variants') {
+        return createToolSuccess(product.name, 'read', {
+          sizes: product.sizes || [],
+          colors: (product.colors || []).filter((color) => color.isAvailable !== false).map((color) => ({ name: color.name, hex: color.hex })),
+          stock: product.stock,
+        })
+      }
+      if (toolName === 'get_related_products') {
+        const related = (await apiRequest(`/products?category=${encodeURIComponent(product.category)}&inStock=true`))
+          .filter((item) => item.slug !== product.slug)
+          .slice(0, 6)
+        appendShoppingResult(related.length ? `Found ${related.length} related product${related.length === 1 ? '' : 's'}.` : 'No related products were found.', related)
+        return createToolSuccess(product.category, 'related-products-listed', { products: related })
+      }
+    }
+
+    if (toolName === 'buy_now') {
+      const productSlug = typeof args.productSlug === 'string' ? args.productSlug.trim() : ''
+      if (!productSlug) throw new Error('Specify the product for Buy Now.')
+      const product = await apiRequest(`/products/${encodeURIComponent(productSlug)}`)
+      const availableSizes = (product.sizes || []).filter(Boolean)
+      const availableColors = (product.colors || []).filter((color) => color.isAvailable !== false)
+      if (availableSizes.length && !args.size) throw new Error(`Choose a size for ${product.name}. Available sizes: ${availableSizes.join(', ')}.`)
+      if (availableColors.length && !args.color) throw new Error(`Choose a color for ${product.name}.`)
+      const quantity = Number(args.quantity) || 1
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) throw new Error('Choose a quantity from 1 to 20.')
+      const checkoutParams = new URLSearchParams({ product: product.slug, quantity: String(quantity) })
+      if (args.size) checkoutParams.set('size', String(args.size))
+      if (args.color) checkoutParams.set('color', String(args.color))
+      const checkoutPath = `/checkout?${checkoutParams.toString()}`
+      navigate(user ? checkoutPath : `/login?redirect=${encodeURIComponent(checkoutPath)}`)
+      const resultingState = await waitForAppRoute(checkoutPath)
+      return createToolSuccess(product.name, 'buy-now-checkout-opened', { path: checkoutPath, resultingState, requiresSignIn: !user })
+    }
+
+    if (toolName === 'get_best_selling_products' || toolName === 'get_trending_products' || toolName === 'get_new_arrivals' || toolName === 'get_featured_products') {
+      const params = buildCatalogSearchParams(args)
+      const endpoint = toolName === 'get_best_selling_products'
+        ? '/products/top-selling'
+        : toolName === 'get_trending_products'
+          ? '/products/trending'
+          : '/products'
+      if (toolName === 'get_featured_products') params.set('featured', 'true')
+      if (toolName === 'get_new_arrivals') params.set('sort', 'newest')
+      const matches = (await apiRequest(`${endpoint}${params.toString() ? `?${params.toString()}` : ''}`)).slice(0, Math.min(24, Math.max(1, Number(args.limit) || 6)))
+      if (toolName === 'get_best_selling_products' || toolName === 'get_trending_products') {
+        const route = toolName === 'get_best_selling_products' ? '/top-selling' : '/trending'
+        navigate(route)
+        await waitForAppRoute(route)
+      } else if (toolName === 'get_new_arrivals') {
+        navigate('/new-arrivals')
+        await waitForAppRoute('/new-arrivals')
+      } else if (toolName === 'get_featured_products') {
+        navigate('/featured')
+        await waitForAppRoute('/featured')
+      }
+      appendShoppingResult(matches.length
+        ? `Found ${matches.length} real catalog product${matches.length === 1 ? '' : 's'} for this view.`
+        : 'No qualifying products were found in the live catalog.', matches)
+      return createToolSuccess(toolName, 'catalog-listing-ready', { count: matches.length, products: matches })
+    }
+
+    if (toolName === 'get_products_by_category') {
+      const departments = await apiRequest('/products/categories')
+      const category = args.category || args.department || ''
+      const resolved = resolveCatalogCategory(departments, category, args.department || '')
+      if (resolved?.type === 'ambiguous') {
+        throw new Error(`That category matches multiple departments: ${resolved.matches.map((match) => match.department.name).join(', ')}. Specify one department.`)
+      }
+      if (resolved?.path) navigate(resolved.path)
+      else throw new Error('That department or category is not available.')
+      const resultingState = await waitForAppRoute(resolved.path)
+      const params = buildCatalogSearchParams({ ...args, category: resolved.subcategory?.name || '', department: resolved.department?.slug || '' })
+      const matches = (await apiRequest(`/products${params.toString() ? `?${params.toString()}` : ''}`)).slice(0, 6)
+      appendShoppingResult(`Found ${matches.length} product${matches.length === 1 ? '' : 's'} in this live category.`, matches)
+      return createToolSuccess(category, 'category-listing-ready', { path: resolved.path, resultingState, count: matches.length, products: matches })
+    }
+
+    if (toolName === 'draft_complaint') {
+      const draft = {
+        category: args.category || 'general_support',
+        productSlug: typeof args.productSlug === 'string' ? args.productSlug : readCurrentProductSlug(location.pathname),
+        orderNumber: typeof args.orderNumber === 'string' ? args.orderNumber : '',
+        details: typeof args.details === 'string' ? args.details.trim() : '',
+        name: typeof args.name === 'string' ? args.name.trim() : '',
+        email: typeof args.email === 'string' ? args.email.trim() : '',
+        phoneNumber: typeof args.phoneNumber === 'string' ? args.phoneNumber.trim() : '',
+      }
+      if (!draft.details) throw new Error('Tell me what problem occurred so I can draft the complaint.')
+      setPendingComplaintDraft(draft)
+      appendShoppingResult(`Complaint draft prepared. It still needs your explicit confirmation before submission.`)
+      return createToolSuccess('complaint-draft', 'drafted-awaiting-confirmation', draft)
+    }
+
+    if (toolName === 'submit_complaint') {
+      if (!pendingComplaintDraft?.details) throw new Error('Draft a complaint first and review it before submission.')
+      const name = pendingComplaintDraft.name || user?.name?.trim() || ''
+      const email = pendingComplaintDraft.email || user?.email?.trim() || ''
+      const phoneNumber = pendingComplaintDraft.phoneNumber || ''
+      if (!name || !email) throw new Error('Sign in with a valid name and email, or provide your name and email in the complaint form, before submission.')
+      let productName = ''
+      if (pendingComplaintDraft.productSlug) {
+        const product = await apiRequest(`/products/${encodeURIComponent(pendingComplaintDraft.productSlug)}`)
+        productName = product.name
+      }
+      const categoryLabels = {
+        wrong_product: 'Wrong product received',
+        damaged_product: 'Damaged product',
+        incorrect_size: 'Incorrect size',
+        poor_quality: 'Poor quality',
+        late_delivery: 'Late delivery',
+        missing_item: 'Missing item',
+        refund_request: 'Refund request',
+        exchange_request: 'Exchange request',
+        order_cancellation: 'Order cancellation',
+        general_support: 'General customer support',
+      }
+      const subject = categoryLabels[pendingComplaintDraft.category] || 'General customer support'
+      const data = await apiRequest('/complaints', {
         method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
+        body: {
+          name,
+          email,
+          phoneNumber,
+          orderNumber: pendingComplaintDraft.orderNumber,
+          subject: productName ? `${subject}: ${productName}` : subject,
+          message: pendingComplaintDraft.details,
+        },
+      })
+      setPendingComplaintDraft(null)
+      appendShoppingResult(data.message)
+      return createToolSuccess('complaint', 'submitted', { message: data.message, notifications: data.notifications })
+    }
+
+    if (toolName === 'draft_review') {
+      const productSlug = typeof args.productSlug === 'string' ? args.productSlug : readCurrentProductSlug(location.pathname)
+      const comment = typeof args.comment === 'string' ? args.comment.trim() : ''
+      if (!productSlug || !comment) throw new Error('Select a product and provide the review text you want to draft.')
+      const rating = Number.isInteger(args.rating) ? Math.min(5, Math.max(1, args.rating)) : 0
+      setPendingReviewDraft({ productSlug, rating, comment })
+      appendShoppingResult('Product review draft prepared. It will not be submitted until you confirm and eligibility is verified.')
+      return createToolSuccess('review-draft', 'drafted-awaiting-confirmation', { rating, comment })
+    }
+
+    if (toolName === 'submit_review') {
+      if (!pendingReviewDraft) throw new Error('Draft a review first and confirm it before submission.')
+      if (!user) throw new Error('Sign in to submit a product review.')
+      if (!pendingReviewDraft.rating) throw new Error('Choose a rating from 1 to 5 in the review draft.')
+      const product = await apiRequest(`/products/${encodeURIComponent(pendingReviewDraft.productSlug)}`)
+      const orders = await apiRequest('/orders/mine', { auth: true })
+      const deliveredOrder = orders.find((order) => (
+        order.status === 'delivered'
+        && order.items.some((item) => String(item.product?._id || item.product) === String(product._id))
+      ))
+      if (!deliveredOrder) throw new Error('This review cannot be submitted because no delivered order for this product was verified.')
+      const data = await apiRequest('/reviews', {
+        method: 'POST',
+        auth: true,
+        body: {
+          productId: product._id,
+          orderId: deliveredOrder._id,
+          rating: pendingReviewDraft.rating,
+          comment: pendingReviewDraft.comment,
+        },
+      })
+      setPendingReviewDraft(null)
+      appendShoppingResult(data.message)
+      return createToolSuccess('review', 'submitted', { message: data.message })
+    }
+
+    if (toolName === 'search_products') {
+      const query = typeof args.query === 'string' ? args.query.trim() : ''
+      const searchParams = new URLSearchParams()
+      if (query) searchParams.set('search', query.slice(0, 120))
+      for (const key of ['category', 'department']) {
+        if (typeof args[key] === 'string' && args[key].trim()) searchParams.set(key, args[key].trim().slice(0, 80))
+      }
+      for (const key of ['minPrice', 'maxPrice']) {
+        const value = Number(args[key])
+        if (Number.isFinite(value) && value >= 0) searchParams.set(key, String(value))
+      }
+      const result = await apiRequest(`/products?${searchParams.toString()}`)
+      const matches = result.filter((product) => (
+        (!args.size || product.sizes?.some((size) => size.toLowerCase() === String(args.size).toLowerCase()))
+        && (!args.color || product.colors?.some((color) => (
+          color.isAvailable !== false && color.name.toLowerCase() === String(args.color).toLowerCase()
+        )))
+        && (args.inStock !== true || product.stock > 0)
+      )).slice(0, 6)
+      const message = matches.length
+        ? `Found ${matches.length} matching product${matches.length === 1 ? '' : 's'}.`
+        : 'No products matched those filters.'
+      appendShoppingResult(message, matches)
+      return {
+        count: matches.length,
+        products: matches.map(({ name, slug, price, stock, sizes, colors }) => ({
+          name, slug, price, stock, sizes, colors: colors?.filter((color) => color.isAvailable !== false).map(({ name: colorName }) => colorName) || [],
+        })),
+      }
+    }
+
+    if (toolName === 'open_product') {
+      const productSlug = typeof args.productSlug === 'string' ? args.productSlug.trim() : ''
+      if (!productSlug) throw new Error('Choose a product from the current catalog results first.')
+      const product = await apiRequest(`/products/${encodeURIComponent(productSlug)}`)
+      const params = new URLSearchParams()
+      if (typeof args.size === 'string' && args.size.trim()) params.set('size', args.size.trim())
+      if (typeof args.color === 'string' && args.color.trim()) params.set('color', args.color.trim())
+      const quantity = Number(args.quantity)
+      if (Number.isInteger(quantity) && quantity > 0) params.set('quantity', String(Math.min(20, quantity)))
+      const variantQuery = params.toString()
+      const destination = `/products/${encodeURIComponent(product.slug)}${variantQuery ? `?${variantQuery}` : ''}`
+      navigate(destination)
+      const resultingState = await waitForAppRoute(destination)
+      return createToolSuccess(product.name, 'opened', { opened: true, slug: product.slug, path: destination, resultingState })
+    }
+
+    if (toolName === 'add_to_cart') {
+      const productSlug = typeof args.productSlug === 'string' ? args.productSlug.trim() : ''
+      if (!productSlug) throw new Error('Choose a product from the current catalog results first.')
+      const product = await apiRequest(`/products/${encodeURIComponent(productSlug)}`)
+      const quantity = Number.isInteger(args.quantity) ? Math.min(20, Math.max(1, args.quantity)) : 1
+      const requestedSize = typeof args.size === 'string' ? args.size.trim() : ''
+      const requestedColor = typeof args.color === 'string' ? args.color.trim() : ''
+      const size = product.sizes?.find((value) => value.toLowerCase() === requestedSize.toLowerCase()) || ''
+      const color = product.colors?.find((value) => (
+        value.isAvailable !== false && value.name.toLowerCase() === requestedColor.toLowerCase()
+      )) || null
+      const result = addToCart(product, quantity, color, size)
+      if (!result.added) throw new Error(result.message)
+      appendShoppingResult(result.message)
+      return { added: true, message: result.message }
+    }
+
+    if (toolName === 'get_cart') {
+      const lines = cartItems.map(({ product, quantity, size, color }) => ({
+        name: product.name,
+        slug: product.slug,
+        quantity,
+        size: size || '',
+        color: color?.name || '',
+        price: product.price,
+      }))
+      const message = lines.length
+        ? `Your cart has ${lines.reduce((total, line) => total + line.quantity, 0)} item(s) across ${lines.length} product line(s).`
+        : 'Your cart is empty.'
+      appendShoppingResult(message)
+      return { itemCount: lines.reduce((total, line) => total + line.quantity, 0), lines }
+    }
+
+    if (toolName === 'update_cart_quantity' || toolName === 'remove_from_cart') {
+      const productSlug = typeof args.productSlug === 'string' ? args.productSlug.trim() : ''
+      const requestedSize = typeof args.size === 'string' ? args.size.trim().toLowerCase() : ''
+      const requestedColor = typeof args.color === 'string' ? args.color.trim().toLowerCase() : ''
+      const matchingLines = cartItems.filter(({ product, size, color }) => (
+        product.slug === productSlug
+        && (!requestedSize || (size || '').toLowerCase() === requestedSize)
+        && (!requestedColor || (color?.name || '').toLowerCase() === requestedColor)
+      ))
+      if (matchingLines.length !== 1) {
+        throw new Error(matchingLines.length
+          ? 'That product has multiple cart variants. Specify the size and color to change the correct line.'
+          : 'That product variant is not in your cart.')
+      }
+      const [{ product, size, color, quantity: currentQuantity }] = matchingLines
+      if (toolName === 'remove_from_cart') {
+        removeFromCart(product._id, color?.name || '', size || '')
+        const message = `${product.name} was removed from your cart.`
+        appendShoppingResult(message)
+        return { removed: true, message }
+      }
+      const nextQuantity = Number(args.quantity)
+      if (!Number.isInteger(nextQuantity) || nextQuantity < 1 || nextQuantity > 20) {
+        throw new Error('Choose a cart quantity from 1 to 20.')
+      }
+      const freshProduct = await apiRequest(`/products/${encodeURIComponent(product.slug)}`)
+      const otherVariantQuantity = cartItems
+        .filter((item) => item.product._id === product._id && item !== matchingLines[0])
+        .reduce((total, item) => total + item.quantity, 0)
+      if (nextQuantity + otherVariantQuantity > freshProduct.stock) {
+        throw new Error(`Only ${Math.max(0, freshProduct.stock - otherVariantQuantity)} item(s) remain in stock.`)
+      }
+      setQuantity(product._id, color?.name || '', size || '', nextQuantity, freshProduct.stock)
+      const message = `${product.name} quantity updated from ${currentQuantity} to ${nextQuantity}.`
+      appendShoppingResult(message)
+      return { updated: true, quantity: nextQuantity, message }
+    }
+
+    if (toolName === 'navigate_store') {
+      const destinations = {
+        home: '/',
+        shop: '/#shop',
+        cart: '/cart',
+        checkout: '/checkout?cart=1',
+        orders: '/orders',
+        favorites: '/favorites',
+        contact: '/contact',
+        guides: '/guides',
+        'top-selling': '/top-selling',
+        trending: '/trending',
+        'new-arrivals': '/new-arrivals',
+        featured: '/featured',
+        'hot-sale': '/hot-sale',
+        'most-recommended': '/most-recommended',
+      }
+      const destination = Object.hasOwn(destinations, args.destination) ? destinations[args.destination] : ''
+      if (!destination) throw new Error('That store page is not available.')
+      navigate(destination)
+      const resultingState = await waitForAppRoute(destination)
+      return createToolSuccess(args.destination, 'navigated', { path: destination, resultingState })
+    }
+
+    if (toolName === 'fill_checkout_fields') {
+      if (location.pathname !== '/checkout') throw new Error('Open checkout before filling shipping details.')
+      const limits = { fullName: 100, phone: 30, address: 300, city: 80, postalCode: 20 }
+      const fields = Object.fromEntries(Object.entries(limits).flatMap(([key, maxLength]) => {
+        const value = typeof args[key] === 'string' ? args[key].trim().slice(0, maxLength) : ''
+        return value ? [[key, value]] : []
+      }))
+      if (!Object.keys(fields).length) throw new Error('Provide at least one shipping field value.')
+      const result = await new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error('Checkout fields did not become ready.')), 5000)
+        window.dispatchEvent(new CustomEvent('alpha-matx-fill-checkout', {
+          detail: {
+            fields,
+            respond: (response) => {
+              window.clearTimeout(timeout)
+              resolve(response)
+            },
+          },
+        }))
+      })
+      if (!result?.applied) throw new Error('Checkout could not confirm that the shipping fields were filled.')
+      const message = `Filled the checkout ${result.fields.join(', ')} fields. Review them before placing your order.`
+      appendShoppingResult(message)
+      return createToolSuccess('checkout-shipping-fields', 'filled', {
+        filled: result.fields,
+        resultingState: result.resultingState,
+        orderSubmitted: false,
+      })
+    }
+
+    if (toolName === 'review_checkout') {
+      if (location.pathname !== '/checkout') throw new Error('Open checkout before reviewing the order.')
+      let result = null
+      window.dispatchEvent(new CustomEvent('alpha-matx-review-checkout', {
+        detail: { respond: (response) => { result = response } },
+      }))
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      if (!result?.success) throw new Error('Checkout review is unavailable.')
+      return createToolSuccess('checkout', 'reviewed', {
+        orderSubmitted: false,
+        resultingState: result.resultingState,
+      })
+    }
+
+    if (toolName === 'update_profile') {
+      if (!user) throw new Error('Sign in before changing profile settings.')
+      if (location.pathname !== '/settings/profile') {
+        navigate('/settings/profile')
+        await waitForAppRoute('/settings/profile')
+      }
+      const fields = Object.fromEntries(['name', 'username'].flatMap((key) => (
+        typeof args[key] === 'string' && args[key].trim() ? [[key, args[key].trim()]] : []
+      )))
+      if (!Object.keys(fields).length) throw new Error('Provide a profile name or username to update.')
+      const result = await new Promise((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error('Profile settings did not become ready.')), 5000)
+        const handleReady = () => {
+          window.removeEventListener('alpha-matx-profile-ready', handleReady)
+          window.dispatchEvent(new CustomEvent('alpha-matx-update-profile', {
+            detail: {
+              fields,
+              respond: (response) => {
+                window.clearTimeout(timeout)
+                resolve(response)
+              },
+            },
+          }))
+        }
+        if (document.querySelector('[data-alpha-matx-profile-ready="true"]')) {
+          handleReady()
+        } else {
+          window.addEventListener('alpha-matx-profile-ready', handleReady, { once: true })
+        }
+      })
+      if (!result?.applied) throw new Error(result?.reason || 'The profile fields could not be applied.')
+      return createToolSuccess('profile-settings', 'updated-react-state', {
+        fields: result.fields,
+        resultingState: result.resultingState,
+        saved: true,
+      })
+    }
+
+    throw new Error(`The shopping tool "${toolName}" is not supported.`)
+  }
+
+  const executeShoppingTool = async (toolName, args = {}) => {
+    const label = getTaskLabel(toolName, args)
+    setTaskActivity({ phase: 'running', label, context: '' })
+    try {
+      const result = await executeShoppingToolImplementation(toolName, args)
+      const structuredResult = result?.success === true
+        ? result
+        : createToolSuccess(
+          result?.affectedResource || toolName,
+          result?.resultingState || 'completed',
+          result && typeof result === 'object' ? result : { value: result },
+        )
+      setTaskActivity({
+        phase: 'completed',
+        label: 'Action complete',
+        context: String(structuredResult.affectedResource || ''),
+      })
+      return structuredResult
+    } catch (toolError) {
+      const reason = toolError instanceof Error ? toolError.message : 'The requested website action failed.'
+      setError(reason)
+      setTaskActivity({ phase: 'failed', label: 'Action failed', context: reason })
+      return {
+        success: false,
+        failure: true,
+        reason,
+        affectedResource: toolName,
+        resultingState: null,
+      }
+    }
+  }
+
+  const startGeminiLiveSession = async () => {
+    if (!liveVoiceRef.current || !openRef.current || liveVoiceStartingRef.current || liveVoiceClientRef.current) return
+    liveVoiceStartingRef.current = true
+    liveTranscriptMessageRefs.current = { userId: '', assistantId: '', lastRole: '' }
+    liveTranscriptTextRefs.current = { user: '', assistant: '' }
+    setLiveAgentStatus('thinking')
+    setVoiceMessage('Connecting to Gemini Live…')
+    try {
+      const authToken = localStorage.getItem('ecommerce-token')
+      const response = await fetch(`${API_URL}/ai/live-token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify({
-          audio: btoa(binary),
-          mimeType: blob.type.split(';')[0] || 'audio/webm',
+          voice: geminiVoice,
+          responseLanguage: speechLanguage,
+          currentProductSlug: readCurrentProductSlug(location.pathname),
+          currentPathname: location.pathname,
+          recentProductSlugs: [...new Set(messages.flatMap((entry) => (
+            entry.role === 'assistant'
+              ? [...(entry.products || []), ...(entry.relatedProducts || [])].map((product) => product.slug)
+              : []
+          )).filter(Boolean))].slice(-6),
+          cartContext: cartItems.map(({ product, quantity, size, color }) => ({
+            slug: product.slug,
+            name: product.name,
+            quantity,
+            size: size || '',
+            color: color?.name || '',
+          })),
         }),
       })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        const requestError = new Error(data.message || 'Gemini could not transcribe that voice clip.')
-        requestError.status = response.status
-        requestError.retryAfter = response.headers.get('Retry-After')
-        throw requestError
-      }
-      if (controller.signal.aborted || capture.sessionId !== sessionId || !liveVoiceRef.current) return
-
-      submitVoiceTranscript(data.transcript)
-    } catch (transcriptionError) {
-      if (!controller.signal.aborted && liveVoiceRef.current) {
-        if (transcriptionError.status === 429) {
-          const retryAfter = Number(transcriptionError.retryAfter)
-          const waitSeconds = Number.isFinite(retryAfter) && retryAfter > 0
-            ? Math.ceil(retryAfter)
-            : 30
-          rateLimitedUntilRef.current = Date.now() + waitSeconds * 1000
-          setError(`The voice assistant is busy. Please try again in ${waitSeconds} seconds.`)
-          setVoiceMessage(`Please wait ${waitSeconds}s before trying voice again.`)
-          setLiveAgentStatus('listening')
-          return
-        }
-        setError(transcriptionError.message || 'Gemini could not recognize your voice.')
-        setVoiceMessage('Gemini voice recognition failed. Please check your connection and try again.')
-        setLiveAgentStatus('listening')
-      }
-    } finally {
-      if (geminiTranscriptionControllerRef.current === controller) {
-        geminiTranscriptionControllerRef.current = null
-      }
-    }
-  }
-
-  const startGeminiSpeechCapture = async () => {
-    const capture = geminiSpeechCaptureRef.current
-    if (!liveVoiceRef.current || !openRef.current || capture.stream || capture.starting) return
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-      setLiveAgentStatus('idle')
-      setVoiceMessage('This browser does not support microphone recording. Please use a current version of Chrome or Edge.')
-      return
-    }
-
-    capture.starting = true
-    const sessionId = ++capture.sessionId
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      })
-      if (capture.sessionId !== sessionId || !liveVoiceRef.current || !openRef.current) {
-        stream.getTracks().forEach((track) => track.stop())
-        return
-      }
-      capture.stream = stream
-      const AudioContextConstructor = window.AudioContext || window.webkitAudioContext
-      if (!AudioContextConstructor) throw new Error('Audio capture is not supported by this browser.')
-      const audioContext = new AudioContextConstructor()
-      capture.audioContext = audioContext
-      await audioContext.resume()
-      const analyser = audioContext.createAnalyser()
-      analyser.fftSize = 1024
-      const audioSource = audioContext.createMediaStreamSource(stream)
-      audioSource.connect(analyser)
-      capture.audioSource = audioSource
-      capture.analyser = analyser
-      const preferredMimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : ''
-      const recorder = new MediaRecorder(stream, preferredMimeType ? { mimeType: preferredMimeType } : undefined)
-      capture.recorder = null
-      capture.chunks = []
-      capture.voiceActivityLevels = []
-      setLiveAgentStatus('listening')
-      setVoiceMessage('Gemini voice input is ready. Speak naturally…')
-
-      const beginRecording = () => {
-        if (capture.sessionId !== sessionId || capture.recorder || !liveVoiceRef.current) return
-        capture.chunks = []
-        capture.recordingStartedAt = Date.now()
-        capture.recorder = recorder
-        markUserSpeechActivity(true)
-        if (speechActiveRef.current || speechQueueActiveRef.current || conversationBusyRef.current) {
-          interruptForBargeIn()
-        }
-        recorder.start()
-      }
-
-      recorder.ondataavailable = (event) => {
-        if (event.data.size) capture.chunks.push(event.data)
-      }
-      recorder.onstop = () => {
-        const chunks = capture.chunks
-        const voiceActivityLevels = capture.voiceActivityLevels
-        capture.chunks = []
-        capture.voiceActivityLevels = []
-        if (capture.recorder === recorder) capture.recorder = null
-        markUserSpeechActivity(false)
-        if (capture.sessionId === sessionId && hasMeaningfulSpeechActivity(voiceActivityLevels)) {
-          void transcribeGeminiSpeech(
-            new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }),
-            sessionId,
-          )
-        }
-      }
-
-      const samples = new Uint8Array(analyser.fftSize)
-      const monitorMicrophone = () => {
-        if (capture.sessionId !== sessionId || !liveVoiceRef.current) return
-        analyser.getByteTimeDomainData(samples)
-        const rms = Math.sqrt(samples.reduce((sum, sample) => (
-          sum + ((sample - 128) / 128) ** 2
-        ), 0) / samples.length)
-        const now = Date.now()
-        if (rms >= VOICE_ACTIVITY_THRESHOLD) {
-          window.clearTimeout(capture.silenceTimerId)
-          capture.silenceTimerId = 0
-          if (!capture.recorder) beginRecording()
-          if (capture.recorder?.state === 'recording') capture.voiceActivityLevels.push(rms)
-        } else if (capture.recorder?.state === 'recording') {
-          if (!capture.silenceTimerId) {
-            capture.silenceTimerId = window.setTimeout(() => {
-              capture.silenceTimerId = 0
-              if (capture.recorder?.state === 'recording') capture.recorder.stop()
-            }, 700)
-          }
-        }
-        if (
-          capture.recorder?.state === 'recording'
-          && now - capture.recordingStartedAt >= 12_000
-        ) {
-          capture.recorder.stop()
-        }
-        capture.frameId = window.requestAnimationFrame(monitorMicrophone)
-      }
-      capture.frameId = window.requestAnimationFrame(monitorMicrophone)
-    } catch (captureError) {
-      if (capture.sessionId !== sessionId) return
-      stopGeminiSpeechCapture()
-      setLiveAgentStatus('idle')
-      setVoiceMessage(captureError.name === 'NotAllowedError'
-        ? 'Allow microphone access for this site, then restart live voice.'
-        : captureError.message || 'Gemini microphone input could not start.')
-    } finally {
-      if (capture.sessionId === sessionId) capture.starting = false
-    }
-  }
-
-  function resumeLiveVoice() {
-    if (
-      !liveVoiceRef.current
-      || !openRef.current
-      || turnLockRef.current
-      || conversationBusyRef.current
-      || speechActiveRef.current
-      || nativeSpeechRecognitionRef.current
-      || geminiSpeechCaptureRef.current.stream
-      || geminiSpeechCaptureRef.current.starting
-    ) return
-    window.setTimeout(() => {
-      if (
-        liveVoiceRef.current
-        && openRef.current
-        && !turnLockRef.current
-        && !conversationBusyRef.current
-        && !speechActiveRef.current
-        && !nativeSpeechRecognitionRef.current
-        && !geminiSpeechCaptureRef.current.stream
-        && !geminiSpeechCaptureRef.current.starting
-      ) {
-        startLiveVoiceCaptureRef.current?.()
-      }
-    }, 180)
-  }
-
-  const stopNativeSpeechRecognition = () => {
-    const recognition = nativeSpeechRecognitionRef.current
-    nativeSpeechRecognitionRef.current = null
-    nativeSpeechRecognitionSessionRef.current += 1
-    if (!recognition) return
-
-    recognition.onstart = null
-    recognition.onresult = null
-    recognition.onerror = null
-    recognition.onend = null
-    try {
-      recognition.abort()
-    } catch (recognitionError) {
-      if (recognitionError.name !== 'InvalidStateError') {
-        console.warn('Browser speech recognition could not be stopped.', recognitionError)
-      }
-    }
-  }
-
-  const startNativeSpeechRecognition = () => {
-    const SpeechRecognitionConstructor = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (!SpeechRecognitionConstructor || nativeSpeechRecognitionDisabledRef.current) return false
-    if (nativeSpeechRecognitionRef.current) return true
-
-    let recognition
-    try {
-      recognition = new SpeechRecognitionConstructor()
-    } catch (recognitionError) {
-      console.warn('Browser speech recognition could not start.', recognitionError)
-      return false
-    }
-    const sessionId = ++nativeSpeechRecognitionSessionRef.current
-    recognition.lang = getSpeechLocale('', speechLanguage)
-    recognition.continuous = false
-    recognition.interimResults = true
-    recognition.maxAlternatives = 1
-    nativeSpeechRecognitionRef.current = recognition
-
-    recognition.onstart = () => {
-      if (sessionId !== nativeSpeechRecognitionSessionRef.current) return
-      setLiveAgentStatus('listening')
-      setVoiceMessage('Listening…')
-    }
-    recognition.onresult = (event) => {
-      if (sessionId !== nativeSpeechRecognitionSessionRef.current || !liveVoiceRef.current) return
-      let finalTranscript = ''
-      let interimTranscript = ''
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
-        const result = event.results[index]
-        const text = result[0]?.transcript || ''
-        if (result.isFinal) finalTranscript += `${text} `
-        else interimTranscript += `${text} `
-      }
-      if (interimTranscript.trim()) {
-        markUserSpeechActivity(true, 350)
-        setVoiceMessage(interimTranscript.trim())
-      }
-      if (finalTranscript.trim()) {
-        markUserSpeechActivity(false)
-        submitVoiceTranscript(finalTranscript)
-      }
-    }
-    recognition.onerror = (event) => {
-      if (sessionId !== nativeSpeechRecognitionSessionRef.current) return
-      if (['aborted', 'no-speech'].includes(event.error)) return
-      if (['network', 'language-not-supported'].includes(event.error)) {
-        nativeSpeechRecognitionDisabledRef.current = true
-        nativeSpeechRecognitionFallbackRef.current = true
-        setVoiceMessage('Switching to Gemini voice input…')
-        return
-      }
-      nativeSpeechRecognitionDisabledRef.current = true
-      setError(event.error === 'not-allowed' || event.error === 'service-not-allowed'
-        ? 'Allow microphone access for this site, then restart live voice.'
-        : `Live speech recognition failed (${event.error}).`)
-      setVoiceMessage('Live voice input could not continue. Check microphone access and try again.')
-      setLiveAgentStatus('idle')
-    }
-    recognition.onend = () => {
-      if (
-        sessionId !== nativeSpeechRecognitionSessionRef.current
-        || nativeSpeechRecognitionRef.current !== recognition
-      ) return
-      nativeSpeechRecognitionRef.current = null
-      markUserSpeechActivity(false)
+      const tokenData = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(tokenData.message || 'Gemini Live could not be started.')
       if (!liveVoiceRef.current || !openRef.current) return
-      if (nativeSpeechRecognitionFallbackRef.current) {
-        startGeminiSpeechCaptureRef.current?.()
+
+      const { startGeminiLiveVoice } = await import('../lib/geminiLiveVoice')
+      const client = await startGeminiLiveVoice({
+        ...tokenData,
+        responseLanguage: speechLanguage,
+        onStatus: (status) => {
+          if (!liveVoiceRef.current) return
+          setLiveAgentStatus(status)
+          setIsSpeaking(status === 'speaking')
+          setVoiceMessage(status === 'speaking' ? 'Gemini is speaking…' : 'Listening…')
+        },
+        onTranscript: addLiveTranscript,
+        onDevanagariTranscript: async (transcript) => {
+          try {
+            const token = localStorage.getItem('ecommerce-token')
+            const response = await fetch(`${API_URL}/ai/correct-live-transcript`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              },
+              body: JSON.stringify({ transcript, responseLanguage: speechLanguage }),
+            })
+            const data = await response.json().catch(() => ({}))
+            if (response.ok && typeof data.transcript === 'string' && data.transcript.trim()) {
+              addLiveTranscript('user', data.transcript.trim())
+            }
+          } catch (correctionError) {
+            console.warn('Live transcript script correction failed.', correctionError)
+          }
+        },
+        onToolCall: executeShoppingTool,
+        onUserActivity: (active) => {
+          markUserSpeechActivity(active)
+          if (active && (speechActiveRef.current || speechQueueActiveRef.current || conversationBusyRef.current)) {
+            interruptForBargeIn()
+          }
+          if (active) setVoiceMessage('Listening…')
+        },
+        onError: (messageText) => {
+          setError(messageText)
+          setVoiceMessage(messageText)
+          setLiveAgentStatus('idle')
+        },
+      })
+      if (!liveVoiceRef.current || !openRef.current) {
+        await client.close()
         return
       }
-      if (
-        nativeSpeechRecognitionDisabledRef.current
-        || conversationBusyRef.current
-        || turnLockRef.current
-        || speechActiveRef.current
-      ) return
+      liveVoiceClientRef.current = client
       setLiveAgentStatus('listening')
-      setVoiceMessage('Listening…')
-      resumeLiveVoice()
-    }
-
-    try {
-      recognition.start()
-      return true
-    } catch (recognitionError) {
-      nativeSpeechRecognitionRef.current = null
-      nativeSpeechRecognitionSessionRef.current += 1
-      if (recognitionError.name === 'NotAllowedError' || recognitionError.name === 'SecurityError') {
-        nativeSpeechRecognitionDisabledRef.current = true
-        setError('Allow microphone access for this site, then restart live voice.')
-        setVoiceMessage('Microphone access is required for live voice.')
+      setVoiceMessage('Live voice is ready. Speak naturally…')
+    } catch (connectionError) {
+      if (liveVoiceRef.current) {
+        const messageText = connectionError.name === 'NotAllowedError'
+          ? 'Allow microphone access for this site, then restart live voice.'
+          : connectionError.message || 'Gemini Live could not connect.'
+        setError(messageText)
+        setVoiceMessage(messageText)
         setLiveAgentStatus('idle')
-        return true
       }
-      console.warn('Browser speech recognition could not start; using Gemini voice input.', recognitionError)
-      return false
+    } finally {
+      liveVoiceStartingRef.current = false
     }
+  }
+
+  const stopLiveVoiceSession = () => {
+    const client = liveVoiceClientRef.current
+    liveVoiceClientRef.current = null
+    if (client) {
+      void client.close().catch((closeError) => {
+        console.warn('Gemini Live session could not close cleanly.', closeError)
+      })
+    }
+    markUserSpeechActivity(false)
   }
 
   const startLiveVoiceCapture = () => {
-    if (!liveVoiceRef.current || !openRef.current) return
-    if (nativeSpeechRecognitionDisabledRef.current) {
-      if (nativeSpeechRecognitionFallbackRef.current) {
-        startGeminiSpeechCaptureRef.current?.()
-      }
-      return
-    }
-    if (!startNativeSpeechRecognition()) startGeminiSpeechCaptureRef.current?.()
-  }
-
-  const stopLiveVoiceCapture = () => {
-    stopNativeSpeechRecognition()
-    stopGeminiSpeechCaptureRef.current?.()
+    if (liveVoiceRef.current && openRef.current) void startGeminiLiveSession()
   }
 
   useEffect(() => {
-    startGeminiSpeechCaptureRef.current = startGeminiSpeechCapture
-    stopGeminiSpeechCaptureRef.current = stopGeminiSpeechCapture
     startLiveVoiceCaptureRef.current = startLiveVoiceCapture
-    stopLiveVoiceCaptureRef.current = stopLiveVoiceCapture
+    stopLiveVoiceCaptureRef.current = stopLiveVoiceSession
   })
 
   useEffect(() => {
@@ -871,21 +1633,17 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     return () => document.removeEventListener('pointerdown', dismissChatActions)
   }, [activeChatActionId])
 
-  const speechOutputMode = isAdmin || isSeller ? 'gemini' : 'native'
-
-  const speak = (text, mode = speechOutputMode) => {
+  const speak = (text) => {
     if (!voiceEnabledRef.current || !text?.trim()) return
     const replyText = enforceRomanUrduScript(text, speechLanguage).trim()
     if (!replyText) return
     if (speechActiveRef.current) {
-      speechQueueRef.current.push({ text: replyText, mode })
+      speechQueueRef.current.push(replyText)
       speechQueueActiveRef.current = true
       return
     }
     speechQueueActiveRef.current = true
-    stopNativeSpeech()
-    assistantSpeechTextRef.current = replyText
-    assistantSpeechEndedAtRef.current = 0
+    stopSpeechPlayback()
     speechActiveRef.current = true
     setIsSpeaking(true)
     setLiveAgentStatus('speaking')
@@ -893,32 +1651,27 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     const requestId = speechRequestIdRef.current
     const requestController = new AbortController()
     speechFetchControllerRef.current = requestController
-    setVoiceMessage(liveVoiceRef.current
-      ? mode === 'native' ? 'Speaking…' : 'Gemini voice is preparing…'
-      : '')
+    setVoiceMessage(liveVoiceRef.current ? 'Gemini voice is preparing…' : '')
 
     const finishSpeech = (playbackError = '') => {
       if (requestId !== speechRequestIdRef.current || !speechActiveRef.current) return
       speechFetchControllerRef.current = null
-      nativeAudioRef.current = null
-      nativeUtteranceRef.current = null
-      if (nativeAudioUrlRef.current) URL.revokeObjectURL(nativeAudioUrlRef.current)
-      nativeAudioUrlRef.current = ''
+      speechAudioRef.current = null
+      if (speechAudioUrlRef.current) URL.revokeObjectURL(speechAudioUrlRef.current)
+      speechAudioUrlRef.current = ''
       speechActiveRef.current = false
       if (playbackError) {
         clearSpeechQueue()
       } else {
         const nextSpeech = speechQueueRef.current.shift()
         if (nextSpeech) {
-          window.setTimeout(() => speakRef.current?.(nextSpeech.text, nextSpeech.mode), 0)
+          window.setTimeout(() => speakRef.current?.(nextSpeech), 0)
           return
         }
         speechQueueActiveRef.current = false
       }
-      assistantSpeechEndedAtRef.current = Date.now()
       setIsSpeaking(false)
       if (playbackError) {
-        setError(playbackError)
         setVoiceMessage(playbackError)
       } else if (liveVoiceRef.current) {
         setVoiceMessage('')
@@ -927,7 +1680,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       setLiveAgentStatus(conversationBusyRef.current
         ? 'thinking'
         : liveVoiceRef.current ? 'listening' : 'idle')
-      resumeLiveVoice()
     }
 
     const playGeminiAudio = async (hasRetried = false) => {
@@ -957,10 +1709,10 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
 
         const audioBytes = Uint8Array.from(atob(data.audio), (character) => character.charCodeAt(0))
         const audioUrl = URL.createObjectURL(new Blob([audioBytes], { type: data.mimeType || 'audio/wav' }))
-        nativeAudioUrlRef.current = audioUrl
+        speechAudioUrlRef.current = audioUrl
         const audio = new Audio(audioUrl)
         audio.preload = 'auto'
-        nativeAudioRef.current = audio
+        speechAudioRef.current = audio
         audio.onended = () => finishSpeech()
         audio.onerror = () => finishSpeech('Gemini voice playback failed. Please try again.')
         setIsSpeaking(true)
@@ -995,64 +1747,17 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       }
     }
 
-    const playNativeSpeech = () => {
-      const SpeechSynthesisUtteranceConstructor = window.SpeechSynthesisUtterance
-      const speechSynthesis = window.speechSynthesis
-      if (!SpeechSynthesisUtteranceConstructor || !speechSynthesis) return false
-
-      const utterance = new SpeechSynthesisUtteranceConstructor(replyText)
-      const languagePrefix = language.toLowerCase().split('-')[0]
-      const latinText = Array.from(replyText).every((character) => character.codePointAt(0) <= 0x7f)
-      const voices = speechSynthesis.getVoices()
-      const voice = voices.find(({ lang: voiceLanguage }) => (
-        voiceLanguage.toLowerCase() === language.toLowerCase()
-      )) || voices.find(({ lang: voiceLanguage }) => (
-        voiceLanguage.toLowerCase().startsWith(`${languagePrefix}-`)
-      )) || (languagePrefix === 'ur' && latinText
-        ? voices.find(({ lang: voiceLanguage }) => voiceLanguage.toLowerCase().startsWith('en-'))
-        : null)
-      if (voice) {
-        utterance.voice = voice
-        utterance.lang = voice.lang
-      } else {
-        utterance.lang = languagePrefix === 'ur' && latinText ? 'en-US' : language
-      }
-      utterance.onend = () => finishSpeech()
-      utterance.onerror = (event) => {
-        nativeUtteranceRef.current = null
-        if (requestController.signal.aborted || requestId !== speechRequestIdRef.current) return
-        if (['canceled', 'interrupted'].includes(event.error)) {
-          finishSpeech()
-          return
-        }
-        setVoiceMessage('Switching to Gemini voice…')
-        void playGeminiAudio()
-      }
-      nativeUtteranceRef.current = utterance
-      setIsSpeaking(true)
-      setLiveAgentStatus('speaking')
-      try {
-        speechSynthesis.speak(utterance)
-        return true
-      } catch (speechError) {
-        nativeUtteranceRef.current = null
-        console.warn('Device speech could not start; using Gemini voice.', speechError)
-        return false
-      }
-    }
-
-    if (mode === 'native' && playNativeSpeech()) return
     void playGeminiAudio()
   }
   const enqueueSpeech = (text) => {
     if (!voiceEnabledRef.current || !text?.trim()) return
     if (speechActiveRef.current || speechQueueActiveRef.current) {
-      speechQueueRef.current.push({ text: text.trim(), mode: speechOutputMode })
+      speechQueueRef.current.push(text.trim())
       speechQueueActiveRef.current = true
       return
     }
     speechQueueActiveRef.current = true
-    speakRef.current?.(text, speechOutputMode)
+    speakRef.current?.(text)
   }
   const queueStreamingSpeech = (text, flush = false) => {
     if (!voiceEnabledRef.current) return
@@ -1072,10 +1777,9 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     liveVoiceRef.current = false
     speechActiveRef.current = false
     clearSpeechQueue()
-    window.clearTimeout(userSpeechSilenceTimerRef.current)
     window.clearTimeout(chatLongPressTimerRef.current)
     abortControllerRef.current?.abort()
-    stopNativeSpeech()
+    stopSpeechPlayback()
     stopLiveVoiceCaptureRef.current?.()
   }, [liveVoiceRef])
 
@@ -1092,23 +1796,20 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     const refreshRequests = async () => {
       if (document.visibilityState !== 'visible') return
       try {
-        const [data, context] = await Promise.all([
-          apiRequest('/ai/admin/pending-products', { auth: true }),
-          apiRequest('/ai/admin/context', { auth: true }),
-        ])
+        const activity = await apiRequest('/ai/admin/pending-activity', { auth: true })
         if (!active) return
-        const products = data.products || []
+        const products = activity.products || []
         const knownIds = seenAdminRequestIdsRef.current
         const knownOrderIds = seenAdminOrderIdsRef.current
         const knownSellerIds = seenAdminSellerIdsRef.current
         const newRequests = initialized
           ? products.filter((product) => !knownIds.has(product._id))
           : []
-        const pendingOrders = context.pendingOrders || []
+        const pendingOrders = activity.pendingOrders || []
         const newOrders = initialized
           ? pendingOrders.filter((order) => !knownOrderIds.has(order._id))
           : []
-        const sellers = context.newSellerAccounts || []
+        const sellers = activity.newSellerAccounts || []
         const newSellers = initialized
           ? sellers.filter((seller) => !knownSellerIds.has(seller._id))
           : []
@@ -1147,7 +1848,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
 
     refreshRequests()
-    const timer = window.setInterval(refreshRequests, 30000)
+    const timer = window.setInterval(refreshRequests, 60000)
     document.addEventListener('visibilitychange', refreshRequests)
     return () => {
       active = false
@@ -1158,6 +1859,9 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
 
   const executeAction = async (action, products = []) => {
     if (!action || action.type === 'none') return
+    if (action.type === 'shopping_tool') {
+      return executeShoppingTool(action.toolName, action.arguments || {})
+    }
     if (action.type === 'update_order_status' && isAdmin) {
       if (action.status === 'cancelled' && !window.confirm(`Cancel order ${action.order.orderNumber}?`)) return
       const data = await apiRequest(`/ai/admin/orders/${encodeURIComponent(action.order._id)}/status`, {
@@ -1165,6 +1869,11 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
         auth: true,
         body: { status: action.status },
       })
+      setMessages((current) => current.map((entry) => (
+        entry.action?.type === 'review_order_next_step' && entry.action.order?._id === action.order._id
+          ? { ...entry, action: { type: 'none' } }
+          : entry
+      )))
       setMessages((current) => [...current, { id: `${Date.now()}-order-status`, role: 'assistant', content: data.message }])
       window.dispatchEvent(new CustomEvent('alpha-matx-order-updated'))
       return data
@@ -1237,9 +1946,23 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       window.dispatchEvent(new CustomEvent('alpha-matx-seller-updated'))
       return data
     }
-    if (action.type === 'search_products') {
-      if (products[0]?.slug) navigate(`/products/${encodeURIComponent(products[0].slug)}`)
-      return
+    if (action.type === 'search_products') return { products }
+    if (action.type === 'open_product') {
+      return executeShoppingTool('open_product', action)
+    }
+    if (action.type === 'navigate_store') {
+      return executeShoppingTool('navigate_store', { destination: action.destination })
+    }
+    if (action.type === 'cart_operation') {
+      const toolName = action.operation === 'remove'
+        ? 'remove_from_cart'
+        : action.operation === 'update_quantity'
+          ? 'update_cart_quantity'
+          : 'get_cart'
+      return executeShoppingTool(toolName, action)
+    }
+    if (action.type === 'fill_checkout_fields') {
+      return executeShoppingTool('fill_checkout_fields', action.fields)
     }
     if (action.type === 'navigate_admin' && isAdmin) {
       const section = adminSections[action.section]
@@ -1268,14 +1991,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
     if (action.type === 'add_to_cart') {
       try {
-        const product = products.find(({ slug }) => slug === action.productSlug)
-          || await apiRequest(`/products/${encodeURIComponent(action.productSlug)}`)
-        const result = addToCart(product, action.quantity, action.color, action.size)
-        setMessages((current) => [...current, {
-          id: `${Date.now()}-cart`,
-          role: 'assistant',
-          content: result.message,
-        }])
+        return await executeShoppingTool('add_to_cart', {
+          productSlug: action.productSlug,
+          quantity: action.quantity,
+          size: action.size,
+          color: action.color?.name || '',
+        })
       } catch (requestError) {
         setError(requestError.message)
       }
@@ -1370,9 +2091,9 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     }
   }
 
-  const sendMessage = async (event, voiceTranscript) => {
+  const sendMessage = async (event, submittedMessage = '') => {
     event?.preventDefault()
-    const content = normalizeTranscript(voiceTranscript || message)
+    const content = normalizeTranscript(submittedMessage || message)
     if (!content || turnLockRef.current || conversationBusyRef.current || busy) return
     const cooldownSeconds = Math.ceil((rateLimitedUntilRef.current - Date.now()) / 1000)
     if (cooldownSeconds > 0) {
@@ -1382,13 +2103,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       setLiveAgentStatus(liveVoiceRef.current ? 'listening' : 'idle')
       return
     }
-    const now = Date.now()
-    if (
-      voiceTranscript
-      && lastSentTranscriptRef.current.text.toLowerCase() === content.toLowerCase()
-      && now - lastSentTranscriptRef.current.time < 3500
-    ) return
-    if (voiceTranscript) lastSentTranscriptRef.current = { text: content, time: now }
     streamingSpeechBufferRef.current = ''
     setMessage('')
     setError('')
@@ -1396,7 +2110,8 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     conversationBusyRef.current = true
     turnLockRef.current = true
     setLiveAgentStatus('thinking')
-    const romanUrduMode = isRomanUrduText(content)
+    const romanUrduMode = speechLanguage === 'roman-urdu'
+      || (speechLanguage === 'auto' && isRomanUrduText(content))
     abortControllerRef.current?.abort()
     const requestController = new AbortController()
     abortControllerRef.current = requestController
@@ -1408,11 +2123,235 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     setBusy(true)
     let assistantId = ''
     const localAdminSection = isAdmin ? getLocalAdminSection(content) : ''
+    const localSellerSection = isSeller ? getLocalSellerSection(content) : ''
     try {
+      if (isAdmin && localAdminSection) {
+        const section = adminSections[localAdminSection]
+        navigate(`/admin?section=${encodeURIComponent(section)}`)
+        const response = `Opened the ${localAdminSection.replace('-', ' ')} section.`
+        appendShoppingResult(response)
+        speak(response)
+        setBusy(false)
+        conversationBusyRef.current = false
+        turnLockRef.current = false
+        return
+      }
+      if (isSeller && localSellerSection) {
+        navigate(`/seller${localSellerSection === 'overview' ? '' : `?section=${encodeURIComponent(localSellerSection)}`}`)
+        const response = `Opened the seller ${localSellerSection.replace(/([A-Z])/g, ' $1').toLower()} section.`
+        appendShoppingResult(response)
+        speak(response)
+        setBusy(false)
+        conversationBusyRef.current = false
+        turnLockRef.current = false
+        return
+      }
+      if (isAdmin) {
+        const orderCommand = resolveAdminOrderCommand(content)
+        if (orderCommand) {
+          const orders = await apiRequest(
+            `/orders/admin?orderNumber=${encodeURIComponent(orderCommand.orderNumber.toUpperCase())}`,
+            { auth: true, signal: requestController.signal },
+          )
+          const matches = orders.filter((order) => (
+            order.orderNumber.toLowerCase() === orderCommand.orderNumber.toLowerCase()
+          ))
+          if (matches.length !== 1) {
+            const response = matches.length
+              ? `I found multiple orders numbered ${orderCommand.orderNumber}. Please check the order number in the dashboard.`
+              : `I couldn't find order ${orderCommand.orderNumber} in the admin order list.`
+            appendShoppingResult(response)
+            speak(response)
+            return
+          }
+          const foundOrder = matches[0]
+          const order = {
+            _id: foundOrder._id,
+            orderNumber: foundOrder.orderNumber,
+            total: foundOrder.total,
+            currency: foundOrder.currency || 'PKR',
+            status: foundOrder.status,
+            paymentStatus: foundOrder.paymentStatus,
+            paymentMethod: foundOrder.paymentMethod,
+            paymentReference: foundOrder.paymentReference || '',
+            customerName: foundOrder.user?.name || 'Customer',
+            items: (foundOrder.items || []).map((item) => item.name).filter(Boolean),
+          }
+          if (order.paymentStatus === 'paid') {
+            const nextStatus = getNextOrderStatus(order.status)
+            const targetStatus = orderCommand.requestedStatus || (orderCommand.nextStep ? 'processing' : null)
+            const alreadyAtTarget = targetStatus === order.status
+            const orderProgress = ['pending', 'confirmed', 'processing', 'shipped', 'delivered']
+            const targetIsBehind = targetStatus
+              && orderProgress.includes(targetStatus)
+              && orderProgress.indexOf(targetStatus) < orderProgress.indexOf(order.status)
+            const canAdvance = Boolean(
+              targetStatus
+              && nextStatus
+              && !alreadyAtTarget
+              && !targetIsBehind
+              && ['processing', 'shipped', 'delivered'].includes(targetStatus)
+              && ['pending', 'confirmed', 'processing', 'shipped'].includes(order.status),
+            )
+            const response = romanUrduMode
+              ? `Order ${order.orderNumber} ki payment system mein Paid hai aur order status ${order.status} hai.`
+              : `Order ${order.orderNumber} is marked paid in the system and its current status is ${order.status}.`
+            const statusMessage = alreadyAtTarget
+              ? (romanUrduMode ? ` Order pehle se ${targetStatus} hai.` : ` The order is already ${targetStatus}.`)
+              : targetIsBehind
+                ? (romanUrduMode
+                  ? ` Order ${targetStatus} se aagay ja chuka hai; pichlay status par wapas nahi kiya.`
+                  : ` The order is already beyond ${targetStatus}; I won't move it backwards.`)
+                : canAdvance
+                  ? (romanUrduMode
+                    ? ` Aap ne ${targetStatus} kaha; agla valid step ${nextStatus} hai. Neeche confirm karein.`
+                    : ` You requested ${targetStatus}; the next valid step is ${nextStatus}. Confirm below.`)
+                  : ''
+            const message = statusMessage || ((orderCommand.nextStep || targetStatus) && !nextStatus
+              ? (romanUrduMode ? ' Is order ka koi agla status step nahi hai.' : ' This order has no further status step.')
+              : '')
+            setMessages((current) => [...current, {
+              id: `${Date.now()}-admin-order-check`,
+              role: 'assistant',
+              content: `${response}${message}`,
+              ...(canAdvance ? {
+                action: {
+                  type: 'review_order_next_step',
+                  order,
+                  status: nextStatus,
+                  requestedStatus: targetStatus,
+                },
+              } : {}),
+            }])
+            speak(`${response}${message}`)
+            return
+          }
+          const response = romanUrduMode
+            ? `Order ${order.orderNumber} ki payment abhi system mein ${order.paymentStatus || 'unpaid'} hai. Transaction verify karne ke baad hi payment confirm karein.`
+            : `Order ${order.orderNumber} is still marked ${order.paymentStatus || 'unpaid'}. Verify the transaction before confirming payment.`
+          setMessages((current) => [...current, {
+            id: `${Date.now()}-admin-order-check`,
+            role: 'assistant',
+            content: response,
+            ...(orderCommand.paymentCheck && isExplicitPaymentConfirmation(content) ? { action: { type: 'confirm_payment', order } } : {}),
+          }])
+          speak(response)
+          return
+        }
+      }
+      if (isAdmin && /(?:sale|discount|ڈسکاؤنٹ).*(\d{1,3})\s*(?:percent|%|فیصد)|(\d{1,3})\s*(?:percent|%|فیصد).*(?:sale|discount)/i.test(content)) {
+        const percentMatch = content.match(/(\d{1,3})\s*(?:percent|%|فیصد)/i)
+        const percent = percentMatch ? Number(percentMatch[1]) : 0
+        const productSlug = readCurrentProductSlug(location.pathname)
+        if (productSlug && percent >= 1 && percent <= 100) {
+          const product = await apiRequest(`/products/${encodeURIComponent(productSlug)}`)
+          const now = new Date()
+          const ends = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
+          const data = await apiRequest('/sales/admin', {
+            method: 'POST',
+            auth: true,
+            body: {
+              productId: product._id,
+              discountPercent: percent,
+              startsAt: now.toISOString(),
+              endsAt: ends.toISOString(),
+            },
+          })
+          const response = data.message || `${percent}% sale was scheduled for ${product.name}.`
+          appendShoppingResult(response)
+          speak(response)
+          return
+        }
+      }
+      if (isAdmin) {
+        const shouldResolveEdit = /(?:edit|update|open|manage|change|restock|stock|inventory|quantity|qty|تبدیل|اپڈیٹ|ایڈٹ|اسٹاک|مقدار)/i.test(content)
+        if (shouldResolveEdit) {
+          const products = await apiRequest('/products/admin', { auth: true })
+          const editRequest = resolveAdminProductEditRequest(content, products)
+          if (editRequest?.product) {
+            window.dispatchEvent(new CustomEvent('alpha-matx-admin-product-edit', {
+              detail: {
+                productId: editRequest.product._id,
+                productSlug: editRequest.product.slug,
+                productName: editRequest.product.name,
+                stock: editRequest.stock,
+              },
+            }))
+            const response = editRequest.stock !== null
+              ? `Opening ${editRequest.product.name} so you can review the stock change to ${editRequest.stock} before saving.`
+              : `Opening ${editRequest.product.name} in the admin product editor.`
+            appendShoppingResult(response)
+            speak(response)
+            return
+          }
+          if (editRequest) {
+            const clarification = editRequest.ambiguous
+              ? 'I found multiple products with that name. Please include the seller or another detail so I open the right one.'
+              : 'Please say the exact product name you want to edit; I will not guess from the visible product list.'
+            appendShoppingResult(clarification)
+            speak(clarification)
+            return
+          }
+        }
+      }
+      if (/^(.+?)\s+(?:ko|ka|ki)\s+(?:quantity|qty)\s+(\d{1,2})\s*(?:kar|karo|set|do)?$/i.test(content)
+        || /(?:quantity|qty)\s+(\d{1,2}).*(?:kar|karo|set|do)/i.test(content)) {
+        const quantityMatch = content.match(/(\d{1,2})/)
+        const quantity = quantityMatch ? Number(quantityMatch[1]) : 0
+        if (quantity >= 1 && quantity <= 20) {
+          const productSlug = readCurrentProductSlug(location.pathname)
+          if (productSlug) {
+            const cartLine = cartItems.find(({ product }) => product.slug === productSlug)
+            if (cartLine) {
+              await executeShoppingTool('update_cart_quantity', { productSlug, quantity, size: cartLine.size, color: cartLine.color?.name })
+              appendShoppingResult(`Quantity changed to ${quantity}.`)
+              return
+            }
+          }
+        }
+      }
       if (isSeller && pendingSellerDraft && isAffirmativeConfirmation(content)) {
         const result = await submitSellerProductDraft(pendingSellerDraft)
         if (result) speak(result.message)
         return
+      }
+      if (isExplicitNavigationCommand(content)) {
+        let navigation = resolveExplicitNavigationCommand(content)
+        if (!navigation) {
+          const departments = await apiRequest('/products/categories', { signal: requestController.signal })
+          navigation = resolveExplicitNavigationCommand(content, departments)
+        }
+        if (!navigation && /\b(?:open|show|product|detail)\b|(?:کھولو|دکھاؤ|پروڈکٹ)/i.test(content)) {
+          const searchText = content
+            .replace(/\b(?:open|show|please|the|product|details?|ko|karo|kar do|dikhao|kholo|khol do)\b/gi, ' ')
+            .replace(/[۔!?.,]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+          if (searchText) {
+            const matches = await apiRequest(`/products?search=${encodeURIComponent(searchText.slice(0, 120))}`, { signal: requestController.signal })
+            if (matches.length === 1) navigation = { toolName: 'open_product', args: { productSlug: matches[0].slug } }
+          }
+        }
+        if (navigation?.ambiguous) {
+          const options = navigation.ambiguous
+            .map(({ category, department }) => `${category} (${department})`)
+            .join(' or ')
+          const clarification = `I found more than one match. Which one do you mean: ${options}?`
+          appendShoppingResult(clarification)
+          speak(clarification)
+          return
+        }
+        if (navigation?.toolName) {
+          const result = await executeShoppingTool(navigation.toolName, navigation.args)
+          const response = result.success
+            ? result.resultingState === 'navigated-back'
+              ? 'Returned to the previous page.'
+              : `Opened ${result.affectedResource}.`
+            : `I couldn't complete that navigation: ${result.reason}`
+          appendShoppingResult(response)
+          speak(response)
+          return
+        }
       }
       assistantId = `${Date.now()}-assistant-stream`
 
@@ -1429,7 +2368,21 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
             ? `[Reply briefly in natural Roman Urdu using Latin letters only. Never use Urdu or Devanagari script.]\n${content}`
             : content,
           history,
+          responseLanguage: speechLanguage,
           currentProductSlug: readCurrentProductSlug(location.pathname),
+          currentPathname: location.pathname,
+          recentProductSlugs: [...new Set(messages.flatMap((entry) => (
+            entry.role === 'assistant'
+              ? [...(entry.products || []), ...(entry.relatedProducts || [])].map((product) => product.slug)
+              : []
+          )).filter(Boolean))].slice(-6),
+          cartContext: cartItems.map(({ product, quantity, size, color }) => ({
+            slug: product.slug,
+            name: product.name,
+            quantity,
+            size: size || '',
+            color: color?.name || '',
+          })),
           ...(isSeller && pendingSellerDraft ? { pendingProductDraft: pendingSellerDraft } : {}),
         }),
       })
@@ -1450,11 +2403,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       while (true) {
         const { done, value } = await reader.read()
         buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-        for (const line of lines) {
-          if (!line.trim()) continue
-          const eventData = JSON.parse(line)
+        const parsedFrames = parseSseFrames(buffer)
+        buffer = parsedFrames.remainder
+        for (const frame of parsedFrames.events) {
+          if (!frame.data) continue
+          const eventData = JSON.parse(frame.data)
+          eventData.type ||= frame.event
           if (eventData.type === 'reply') {
             const safeText = romanUrduMode
               ? enforceRomanUrduScript(eventData.text, 'roman-urdu')
@@ -1560,7 +2514,6 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
           ? 'speaking'
           : liveVoiceRef.current ? 'listening' : 'idle')
         inputRef.current?.focus()
-        if (liveVoiceRef.current && !speechActiveRef.current) resumeLiveVoice()
       }
     }
   }
@@ -1571,15 +2524,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
   const addVariantProduct = async (assistantMessage, size, color) => {
     const action = assistantMessage.action
     try {
-      const product = assistantMessage.products.find(({ slug }) => slug === action.productSlug)
-        || await apiRequest(`/products/${encodeURIComponent(action.productSlug)}`)
-      const selectedColor = product.colors?.find((option) => option.name === color)
-      const result = addToCart(product, 1, selectedColor || null, size)
-      setMessages((current) => [...current, {
-        id: `${Date.now()}-variant`,
-        role: 'assistant',
-        content: result.message,
-      }])
+      await executeShoppingTool('add_to_cart', {
+        productSlug: action.productSlug,
+        quantity: 1,
+        size,
+        color,
+      })
     } catch (requestError) {
       setError(requestError.message)
     }
@@ -1589,24 +2539,30 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     if (liveVoiceRef.current) {
       liveVoiceRef.current = false
       setLiveVoice(false)
+      setLiveMuted(false)
       speechActiveRef.current = false
       setIsSpeaking(false)
       clearSpeechQueue()
       markUserSpeechActivity(false)
-      stopNativeSpeech()
+      stopSpeechPlayback()
       stopLiveVoiceCaptureRef.current?.()
       setLiveAgentStatus('idle')
       setVoiceMessage('Live voice paused.')
       return
     }
-    nativeSpeechRecognitionDisabledRef.current = false
-    nativeSpeechRecognitionFallbackRef.current = false
     liveVoiceRef.current = true
     setLiveVoice(true)
+    setLiveMuted(false)
     setVoiceEnabled(true)
     setLiveAgentStatus('listening')
     setVoiceMessage('Live voice on. Speak naturally; tap again to pause.')
     startLiveVoiceCaptureRef.current?.()
+  }
+
+  const toggleLiveMute = () => {
+    const nextMuted = !liveMuted
+    liveVoiceClientRef.current?.setMuted(nextMuted)
+    setLiveMuted(nextMuted)
   }
 
   const closeAssistant = () => {
@@ -1622,7 +2578,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     setLiveAgentStatus('idle')
     setOpen(false)
     abortControllerRef.current?.abort()
-    stopNativeSpeech()
+    stopSpeechPlayback()
     stopLiveVoiceCaptureRef.current?.()
   }
 
@@ -1647,6 +2603,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     if (!open) return undefined
 
     const handleDocumentClick = (event) => {
+      if (displayMode === 'expanded' || displayMode === 'compact') return
       const target = event.target
       const eventPath = event.composedPath?.() || []
       if (
@@ -1670,7 +2627,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       document.removeEventListener('click', handleDocumentClick)
       document.removeEventListener('keydown', handleDocumentKeyDown)
     }
-  }, [open])
+  }, [displayMode, open])
 
   const startNewChat = () => {
     if (busy) return
@@ -1746,6 +2703,35 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
     setRenameChatTitle('')
   }
 
+  const exportCurrentChat = () => {
+    if (!messages.length) return
+    const transcript = messages
+      .filter((entry) => entry.role === 'user' || entry.role === 'assistant')
+      .map((entry) => `${entry.role === 'user' ? 'Customer' : 'Alpha_MATX'}: ${entry.content}`)
+      .join('\n\n')
+    const blob = new Blob([transcript], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${(persistedChatSessions.find((chat) => chat.id === selectedChatId)?.title || 'alpha-matx-chat')
+      .replace(/[^a-z0-9]+/gi, '-')
+      .replace(/^-|-$/g, '')
+      .toLowerCase() || 'alpha-matx-chat'}.txt`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  const clearCurrentChat = () => {
+    if (busy || !messages.length) return
+    if (!window.confirm('Clear messages in the current chat?')) return
+    setMessages([])
+    setChatSessions((current) => current.map((chat) => (
+      chat.id === selectedChatId ? { ...chat, messages: [], updatedAt: Date.now() } : chat
+    )))
+  }
+
   const handleChatTouchStart = (event, chatId) => {
     if (event.touches?.length > 1) return
     window.clearTimeout(chatLongPressTimerRef.current)
@@ -1804,7 +2790,7 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
       voiceEnabledRef.current = !enabled
       if (enabled) {
         clearSpeechQueue()
-        stopNativeSpeech()
+        stopSpeechPlayback()
         speechActiveRef.current = false
         setIsSpeaking(false)
         setLiveAgentStatus(liveVoiceRef.current ? 'listening' : 'idle')
@@ -1815,17 +2801,37 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
 
   return (
     <div
-      className={`alpha-agent${open ? ' is-open' : ''}${isAdmin ? ' is-admin' : ''}`}
+      className={`alpha-agent${open ? ' is-open' : ''}${displayMode === 'expanded' ? ' is-expanded' : ''}${displayMode === 'compact' ? ' is-compact' : ''}${isAdmin ? ' is-admin' : ''}`}
       style={{
         '--alpha-agent-viewport-height': viewportSize.height ? `${viewportSize.height}px` : '100dvh',
         '--alpha-agent-viewport-offset-top': `${viewportSize.offsetTop}px`,
       }}
     >
       {open && (
+        null
+      )}
+      {open && (
         <section className="alpha-agent-panel" ref={panelRef} aria-label="Alpha_MATX assistant">
           <header className="alpha-agent-header">
-            <span className="alpha-agent-avatar"><Bot size={19} /></span>
-            <div><strong>Alpha_MATX</strong><small>{audience}</small></div>
+            <span className="alpha-agent-avatar">
+              {displayMode === 'compact' ? <AudioLines size={18} /> : <Bot size={19} />}
+            </span>
+            <div className={displayMode === 'compact' ? 'alpha-agent-compact-activity' : undefined}>
+              {displayMode === 'compact' ? (
+                <>
+                  <span className={`alpha-agent-task-dot${taskActivity.phase === 'running' ? ' is-running' : ''}${taskActivity.phase === 'failed' ? ' is-failed' : ''}`} />
+                  <strong>{taskActivity.phase === 'running'
+                    ? taskActivity.label
+                    : liveVoice ? `Live voice · ${liveAgentStatus}` : taskActivity.label}</strong>
+                  <small>{taskActivity.context || (busy ? 'Working…' : 'Chat history saved')}</small>
+                </>
+              ) : (
+                <>
+                  <strong>Alpha_MATX</strong>
+                  <small>{audience}</small>
+                </>
+              )}
+            </div>
             <div className="alpha-agent-header-actions">
               <button
                 type="button"
@@ -1929,6 +2935,12 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
                   <button type="button" role="menuitem" disabled={busy || !messages.length} onClick={() => deleteChat(selectedChatId)}>
                     <Trash2 size={15} /> Delete Current Chat
                   </button>
+                  <button type="button" role="menuitem" disabled={!messages.length} onClick={exportCurrentChat}>
+                    <History size={15} /> Export Chat
+                  </button>
+                  <button type="button" role="menuitem" disabled={busy || !messages.length} onClick={clearCurrentChat}>
+                    <Trash2 size={15} /> Clear Messages
+                  </button>
                   <label>
                     <span>Language mode</span>
                     <select value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)}>
@@ -1957,6 +2969,39 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
                 </div>
               )}
             </div>
+            {displayMode === 'expanded' && (
+              <button
+                type="button"
+                className="alpha-agent-mode-button"
+                onClick={() => setDisplayMode('compact')}
+                aria-label="Minimize assistant"
+                title="Minimize assistant"
+              >
+                <Minimize2 size={17} />
+              </button>
+            )}
+            {displayMode === 'compact' && (
+              <button
+                type="button"
+                className="alpha-agent-compact-control"
+                onClick={liveVoice ? toggleLiveMute : toggleLiveVoice}
+                aria-label={liveVoice ? (liveMuted ? 'Unmute live microphone' : 'Mute live microphone') : 'Start live voice'}
+                title={liveVoice ? (liveMuted ? 'Unmute microphone' : 'Mute microphone') : 'Start live voice'}
+              >
+                {liveVoice ? (liveMuted ? <MicOff size={16} /> : <Mic size={16} />) : <AudioLines size={16} />}
+              </button>
+            )}
+            {displayMode === 'compact' && (
+              <button
+                type="button"
+                className="alpha-agent-mode-button"
+                onClick={() => setDisplayMode('expanded')}
+                aria-label="Expand assistant"
+                title="Expand assistant"
+              >
+                <Maximize2 size={17} />
+              </button>
+            )}
             <button type="button" className="alpha-agent-close" onClick={closeAssistant} aria-label="Close assistant"><X size={18} /></button>
           </header>
           <div className="alpha-agent-messages" ref={listRef} aria-live="polite">
@@ -2082,6 +3127,25 @@ const AlphaMatxAgentPanel = ({ user, open, setOpen }) => {
                         <Check size={14} /> Confirm payment received
                       </button>
                     )}
+                  </div>
+                )}
+                {entry.action?.type === 'review_order_next_step' && isAdmin && (
+                  <div className="alpha-agent-order-review">
+                    <strong>Order {entry.action.order.orderNumber}</strong>
+                    <small>Payment: {entry.action.order.paymentStatus} · Current order status: {entry.action.order.status}</small>
+                    <button
+                      type="button"
+                      className="alpha-agent-approve"
+                      disabled={busy}
+                      onClick={() => confirmAction({
+                        type: 'update_order_status',
+                        order: entry.action.order,
+                        status: entry.action.status || 'processing',
+                      })}
+                    >
+                      <Check size={14} /> Move to {entry.action.status || 'processing'}
+                      {entry.action.requestedStatus && entry.action.requestedStatus !== entry.action.status ? ' first' : ''}
+                    </button>
                   </div>
                 )}
               </article>

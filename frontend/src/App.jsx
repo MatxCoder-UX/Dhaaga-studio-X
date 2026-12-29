@@ -162,34 +162,39 @@ const App = () => (
           <ScrollToTop />
           <ScrollRevealObserver />
           <AlphaMatxAgent />
-          <Suspense fallback={<AppLoader label="Arranging the details" />}>
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/products/:slug" element={<ProductDetail />} />
-              <Route path="/departments/:departmentSlug/:subcategorySlug" element={<DepartmentPage />} />
-              <Route path="/departments/:departmentSlug" element={<DepartmentPage />} />
-              <Route path="/collections/:slug" element={<CollectionPage />} />
-              <Route path="/hot-sale" element={<CollectionPage featuredType="hot-sale" />} />
-              <Route path="/most-recommended" element={<CollectionPage featuredType="most-recommended" />} />
-              <Route path="/top-selling" element={<CollectionPage featuredType="top-selling" />} />
-              <Route path="/contact" element={<Contact />} />
-              <Route path="/terms" element={<Terms />} />
-              <Route path="/guides" element={<GuidesPage />} />
-              <Route path="/guides/:slug" element={<GuidesPage />} />
-              <Route path="/favorites" element={<NoIndexPage title="Favorites"><Favorites /></NoIndexPage>} />
-              <Route path="/cart" element={<NoIndexPage title="Shopping cart"><Cart /></NoIndexPage>} />
-              <Route path="/login" element={<NoIndexPage title="Sign in"><Login /></NoIndexPage>} />
-              <Route path="/oauth/callback" element={<NoIndexPage title="Sign in"><OAuthCallback /></NoIndexPage>} />
-              <Route path="/checkout" element={<NoIndexPage title="Checkout"><ProtectedRoute><Checkout /></ProtectedRoute></NoIndexPage>} />
-              <Route path="/orders" element={<NoIndexPage title="Orders"><ProtectedRoute><Orders /></ProtectedRoute></NoIndexPage>} />
-              <Route path="/settings/profile" element={<NoIndexPage title="Profile settings"><ProtectedRoute><ProfileSettings /></ProtectedRoute></NoIndexPage>} />
-              <Route path="/seller" element={<NoIndexPage title="Seller dashboard"><ProtectedRoute seller><SellerDashboard /></ProtectedRoute></NoIndexPage>} />
-              <Route path="/order-confirmation/:orderNumber" element={<NoIndexPage title="Order confirmation"><ProtectedRoute><OrderConfirmation /></ProtectedRoute></NoIndexPage>} />
-              <Route path="/order-email-action" element={<NoIndexPage title="Order email action"><OrderEmailAction /></NoIndexPage>} />
-              <Route path="/admin" element={<NoIndexPage title="Admin dashboard"><ProtectedRoute admin><AdminDashboard /></ProtectedRoute></NoIndexPage>} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Suspense>
+          <div className="store-agent-content">
+            <Suspense fallback={<AppLoader label="Arranging the details" />}>
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/products/:slug" element={<ProductDetail />} />
+                <Route path="/departments/:departmentSlug/:subcategorySlug" element={<DepartmentPage />} />
+                <Route path="/departments/:departmentSlug" element={<DepartmentPage />} />
+                <Route path="/collections/:slug" element={<CollectionPage />} />
+                <Route path="/hot-sale" element={<CollectionPage featuredType="hot-sale" />} />
+                <Route path="/most-recommended" element={<CollectionPage featuredType="most-recommended" />} />
+                <Route path="/top-selling" element={<CollectionPage featuredType="top-selling" />} />
+                <Route path="/trending" element={<CollectionPage featuredType="trending" />} />
+                <Route path="/new-arrivals" element={<CollectionPage featuredType="new-arrivals" />} />
+                <Route path="/featured" element={<CollectionPage featuredType="featured" />} />
+                <Route path="/contact" element={<Contact />} />
+                <Route path="/terms" element={<Terms />} />
+                <Route path="/guides" element={<GuidesPage />} />
+                <Route path="/guides/:slug" element={<GuidesPage />} />
+                <Route path="/favorites" element={<NoIndexPage title="Favorites"><Favorites /></NoIndexPage>} />
+                <Route path="/cart" element={<NoIndexPage title="Shopping cart"><Cart /></NoIndexPage>} />
+                <Route path="/login" element={<NoIndexPage title="Sign in"><Login /></NoIndexPage>} />
+                <Route path="/oauth/callback" element={<NoIndexPage title="Sign in"><OAuthCallback /></NoIndexPage>} />
+                <Route path="/checkout" element={<NoIndexPage title="Checkout"><ProtectedRoute><Checkout /></ProtectedRoute></NoIndexPage>} />
+                <Route path="/orders" element={<NoIndexPage title="Orders"><ProtectedRoute><Orders /></ProtectedRoute></NoIndexPage>} />
+                <Route path="/settings/profile" element={<NoIndexPage title="Profile settings"><ProtectedRoute><ProfileSettings /></ProtectedRoute></NoIndexPage>} />
+                <Route path="/seller" element={<NoIndexPage title="Seller dashboard"><ProtectedRoute seller><SellerDashboard /></ProtectedRoute></NoIndexPage>} />
+                <Route path="/order-confirmation/:orderNumber" element={<NoIndexPage title="Order confirmation"><ProtectedRoute><OrderConfirmation /></ProtectedRoute></NoIndexPage>} />
+                <Route path="/order-email-action" element={<NoIndexPage title="Order email action"><OrderEmailAction /></NoIndexPage>} />
+                <Route path="/admin" element={<NoIndexPage title="Admin dashboard"><ProtectedRoute admin><AdminDashboard /></ProtectedRoute></NoIndexPage>} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Suspense>
+          </div>
         </BrowserRouter>
       </WishlistProvider>
     </CartProvider>

@@ -43,6 +43,7 @@ const Terms = () => (
     <SeoMetadata
       title="Shopping Terms & Conditions | Dhaaga Studio"
       description="Read Dhaaga Studio's terms for products, orders, pricing, delivery, accounts and website use."
+      keywords="Dhaaga Studio terms, shopping terms Pakistan, delivery terms, order terms, online store policy"
     />
     <main className="terms-page">
       <header className="terms-hero">

@@ -19,6 +19,10 @@ const ProductDetail = () => {
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const reviewOrderParam = searchParams.get('order') || ''
+  const requestedColorName = searchParams.get('color') || ''
+  const requestedSizeName = searchParams.get('size') || ''
+  const requestedQuantity = Number(searchParams.get('quantity'))
+  const requestedVariantKey = JSON.stringify([requestedColorName, requestedSizeName, requestedQuantity])
   const navigate = useNavigate()
   const { user } = useAuth()
   const { addToCart } = useCart()
@@ -46,9 +50,15 @@ const ProductDetail = () => {
   const isLoading = result.slug !== slug
   const product = result.slug === slug ? result.product : null
   const userId = user?.id || user?._id || ''
-  const quantity = quantityState.slug === slug ? quantityState.quantity : 1
-  const selectedColorName = selectedColorState.slug === slug ? selectedColorState.name : ''
-  const selectedSizeName = selectedSizeState.slug === slug ? selectedSizeState.name : ''
+  const quantity = quantityState.slug === slug && quantityState.searchKey === requestedVariantKey
+    ? quantityState.quantity
+    : Math.min(20, Math.max(1, Number.isInteger(requestedQuantity) ? requestedQuantity : 1))
+  const selectedColorName = selectedColorState.slug === slug && selectedColorState.searchKey === requestedVariantKey
+    ? selectedColorState.name
+    : requestedColorName
+  const selectedSizeName = selectedSizeState.slug === slug && selectedSizeState.searchKey === requestedVariantKey
+    ? selectedSizeState.name
+    : requestedSizeName
   const colorError = colorIssue.slug === slug ? colorIssue.message : ''
   const sizeError = sizeIssue.slug === slug ? sizeIssue.message : ''
   const cartMessage = cartNotice.slug === slug ? cartNotice.message : ''
@@ -131,6 +141,56 @@ const ProductDetail = () => {
       .catch(() => setReviews([]))
     return () => controller.abort()
   }, [product?._id])
+
+  useEffect(() => {
+    const handleAssistantVariant = async (event) => {
+      const { size, color, quantity: requestedQuantityValue, respond } = event.detail || {}
+      if (!product || !slug) {
+        respond?.({ applied: false, reason: 'Open a product before selecting its variants.' })
+        return
+      }
+      const sizeName = typeof size === 'string' ? size.trim() : ''
+      const colorName = typeof color === 'string' ? color.trim() : ''
+      const sizeOption = product.sizes?.find((option) => option.toLowerCase() === sizeName.toLowerCase())
+      const colorOption = product.colors?.find((option) => (
+        option.isAvailable !== false && option.name.toLowerCase() === colorName.toLowerCase()
+      ))
+      if (sizeName && !sizeOption) {
+        respond?.({ applied: false, reason: 'That size is not available for this product.' })
+        return
+      }
+      if (colorName && !colorOption) {
+        respond?.({ applied: false, reason: 'That color is not available for this product.' })
+        return
+      }
+      if (product.sizes?.length && !sizeName) {
+        respond?.({ applied: false, reason: 'Choose an available size for this product.' })
+        return
+      }
+      if (product.colors?.some((option) => option.isAvailable !== false) && !colorName) {
+        respond?.({ applied: false, reason: 'Choose an available color for this product.' })
+        return
+      }
+      const nextQuantity = Number.isInteger(requestedQuantityValue)
+        ? Math.min(20, Math.max(1, requestedQuantityValue))
+        : quantity
+      setSelectedSizeState({ slug, name: sizeOption || '', searchKey: requestedVariantKey })
+      setSelectedColorState({ slug, name: colorOption?.name || '', searchKey: requestedVariantKey })
+      setQuantityState({ slug, quantity: nextQuantity, searchKey: requestedVariantKey })
+      setSizeIssue({ slug: '', message: '' })
+      setColorIssue({ slug: '', message: '' })
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      respond?.({
+        applied: true,
+        product: product.name,
+        size: sizeOption || '',
+        color: colorOption?.name || '',
+        quantity: nextQuantity,
+      })
+    }
+    window.addEventListener('alpha-matx-select-product-variant', handleAssistantVariant)
+    return () => window.removeEventListener('alpha-matx-select-product-variant', handleAssistantVariant)
+  }, [product, quantity, requestedVariantKey, slug])
 
   useEffect(() => {
     if (!product?._id || !userId) return undefined
@@ -240,7 +300,8 @@ const ProductDetail = () => {
       {product ? (
         <SeoMetadata
           title={product.seoTitle || `${product.name} | ${product.category || 'Everyday Essentials'} in Pakistan | Dhaaga Studio`}
-          description={product.seoDescription || `${product.description || product.name} Shop online in Pakistan at Dhaaga Studio.`}
+          description={product.seoDescription || `${product.description || product.name} Shop online in Pakistan at Dhaaga Studio with available sizes, colours and cash-on-delivery options.`}
+          keywords={`${product.name}, ${product.category || 'fashion'}, ${product.department || 'Pakistan fashion'}, buy online Pakistan, Dhaaga Studio, ${product.brand || 'clothing'}`}
           image={productImage}
           structuredData={productStructuredData}
           type="product"
@@ -341,7 +402,7 @@ const ProductDetail = () => {
                           key={color.name}
                           style={{ '--color-index': index }}
                           onClick={() => {
-                            setSelectedColorState({ slug, name: color.name })
+                            setSelectedColorState({ slug, searchKey: requestedVariantKey, name: color.name })
                             setColorIssue({ slug, message: '' })
                           }}
                         >
@@ -373,7 +434,7 @@ const ProductDetail = () => {
                         className={selectedSizeOption === size ? 'product-size-option selected' : 'product-size-option'}
                         key={size}
                         onClick={() => {
-                          setSelectedSizeState({ slug, name: size })
+                          setSelectedSizeState({ slug, searchKey: requestedVariantKey, name: size })
                           setSizeIssue({ slug, message: '' })
                         }}
                       >
@@ -400,9 +461,9 @@ const ProductDetail = () => {
               <div className="quantity-row">
                 <span>Quantity</span>
                 <div className="quantity-control">
-                  <button type="button" aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantityState({ slug, quantity: quantity - 1 })}><Minus size={15} /></button>
+                  <button type="button" aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantityState({ slug, searchKey: requestedVariantKey, quantity: quantity - 1 })}><Minus size={15} /></button>
                   <span>{quantity}</span>
-                  <button type="button" aria-label="Increase quantity" disabled={quantity >= product.stock} onClick={() => setQuantityState({ slug, quantity: quantity + 1 })}><Plus size={15} /></button>
+                  <button type="button" aria-label="Increase quantity" disabled={quantity >= product.stock} onClick={() => setQuantityState({ slug, searchKey: requestedVariantKey, quantity: quantity + 1 })}><Plus size={15} /></button>
                 </div>
               </div>
               {error && <p className="form-error" role="alert">{error}</p>}
@@ -495,7 +556,7 @@ const ProductDetail = () => {
               </div>
             ) : <p className="review-empty">No reviews yet. Delivered customers can share the first one.</p>}
           </section>
-          <section className="product-information">
+          <section className="product-information" id="product-information">
             <div className="product-information-intro">
               <p className="eyebrow">The details</p>
               <h2>Made to fit your everyday.</h2>

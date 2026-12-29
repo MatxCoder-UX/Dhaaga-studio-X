@@ -701,9 +701,12 @@ export const getMyOrders = async (req, res, next) => {
   }
 };
 
-export const getAdminOrders = async (_req, res, next) => {
+export const getAdminOrders = async (req, res, next) => {
   try {
-    const orders = await Order.find()
+    const orderNumber = typeof req.query.orderNumber === 'string'
+      ? req.query.orderNumber.trim().toUpperCase()
+      : ''
+    const orders = await Order.find(orderNumber ? { orderNumber } : {})
       .select('-safepayTrackerId -paymentExpiresAt -paymentStockReleasedAt')
       .populate('user', 'name email accountType accountCode')
       .sort({ createdAt: -1 })

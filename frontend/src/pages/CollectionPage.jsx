@@ -60,6 +60,24 @@ const collections = {
     description: 'The products customers have ordered most, ranked by completed and confirmed orders.',
     onlyTopSelling: true,
   },
+  trending: {
+    title: 'Trending',
+    eyebrow: 'Trending over the last 30 days',
+    description: 'Products ranked by recorded quantities in qualifying orders placed during the last 30 days.',
+    onlyTrending: true,
+  },
+  'new-arrivals': {
+    title: 'New Arrivals',
+    eyebrow: 'Just added',
+    description: 'The newest approved products, ordered by their catalog creation date.',
+    onlyNewArrivals: true,
+  },
+  featured: {
+    title: 'Featured',
+    eyebrow: 'Selected by the store',
+    description: 'Products explicitly marked as featured in the approved catalog.',
+    onlyFeatured: true,
+  },
 }
 
 const collectionTags = [
@@ -89,7 +107,8 @@ const CollectionPage = ({ featuredType }) => {
     <StoreLayout>
       <SeoMetadata
         title={`${collection.title} Online in Pakistan | Dhaaga Studio`}
-        description={`Shop ${collection.title.toLowerCase()} online in Pakistan at Dhaaga Studio. ${collection.description}`}
+        description={`Shop ${collection.title.toLowerCase()} online in Pakistan at Dhaaga Studio. ${collection.description} Compare sizes, colours and prices before ordering.`}
+        keywords={`${collection.title}, ${collection.title} Pakistan, buy ${collection.title.toLowerCase()} online, Dhaaga Studio, fashion Pakistan, cash on delivery`}
       />
       <main className="collection-page">
         <section className="collection-intro">
@@ -122,6 +141,8 @@ const CollectionPage = ({ featuredType }) => {
           onlyHotSale={collection.onlyHotSale}
           onlyFeatured={collection.onlyFeatured}
           onlyTopSelling={collection.onlyTopSelling}
+          onlyTrending={collection.onlyTrending}
+          onlyNewArrivals={collection.onlyNewArrivals}
           showSalesCount={collection.onlyTopSelling}
         />
       </main>

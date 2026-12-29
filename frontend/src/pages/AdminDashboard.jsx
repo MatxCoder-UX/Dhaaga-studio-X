@@ -229,6 +229,7 @@ const AdminDashboard = () => {
   const [overview, setOverview] = useState(null)
   const [products, setProducts] = useState([])
   const [productCatalogSearch, setProductCatalogSearch] = useState('')
+  const [productPage, setProductPage] = useState(1)
   const [approvalSearch, setApprovalSearch] = useState('')
   const [departmentCatalog, setDepartmentCatalog] = useState([])
   const [departmentCatalogLoading, setDepartmentCatalogLoading] = useState(true)
@@ -281,6 +282,7 @@ const AdminDashboard = () => {
   const [cookieConsentLoading, setCookieConsentLoading] = useState(false)
   const [overviewSales, setOverviewSales] = useState(null)
   const [overviewSalesLoading, setOverviewSalesLoading] = useState(true)
+  const [activeOverviewSalesDate, setActiveOverviewSalesDate] = useState('')
   const [dailySales, setDailySales] = useState(null)
   const [salesFrom, setSalesFrom] = useState(() => pakistanDateValue(new Date(Date.now() - 6 * 86400000)))
   const [salesTo, setSalesTo] = useState(() => pakistanDateValue())
@@ -298,7 +300,7 @@ const AdminDashboard = () => {
   const [notice, setNotice] = useState('')
   const [signOutActive, setSignOutActive] = useState(false)
   const sectionTimer = useRef(null)
-  const saleNow = useSaleClock(products)
+  const saleNow = useSaleClock(products, 30_000)
   const regularPrice = Number(form.price)
   const discount = Number(form.saleDiscountPercent)
   const salePrice = regularPrice * (100 - discount) / 100
@@ -497,7 +499,7 @@ const AdminDashboard = () => {
         })
     }
     refreshCategoryRequests()
-    const timer = window.setInterval(refreshCategoryRequests, 15000)
+    const timer = window.setInterval(refreshCategoryRequests, 60000)
     return () => {
       active = false
       window.clearInterval(timer)
@@ -517,7 +519,7 @@ const AdminDashboard = () => {
         })
     }
     refreshComplaintCount()
-    const timer = window.setInterval(refreshComplaintCount, 15000)
+    const timer = window.setInterval(refreshComplaintCount, 60000)
     return () => {
       active = false
       window.clearInterval(timer)
@@ -565,7 +567,7 @@ const AdminDashboard = () => {
           setReviews(reviewData)
         })
         .catch((requestError) => setError(requestError.message))
-    }, 15000)
+    }, 60000)
     return () => window.clearInterval(refreshTimer)
   }, [])
 
@@ -574,15 +576,15 @@ const AdminDashboard = () => {
     return () => window.removeEventListener('alpha-matx-product-updated', loadDashboard)
   }, [loadDashboard])
 
-  const lowStockProducts = products.filter((product) => (
+  const lowStockProducts = useMemo(() => products.filter((product) => (
     product.isActive
     && !['pending', 'rejected'].includes(product.approvalStatus)
     && product.stock <= LOW_STOCK_THRESHOLD
-  ))
-  const pendingProductCount = products.filter((product) => (
+  )), [products])
+  const pendingProductCount = useMemo(() => products.filter((product) => (
     product.seller && product.approvalStatus === 'pending'
-  )).length
-  const pendingSellerProducts = products.filter((product) => (
+  )).length, [products])
+  const pendingSellerProducts = useMemo(() => products.filter((product) => (
     product.seller && product.approvalStatus === 'pending'
   )).filter((product) => {
     const query = approvalSearch.trim().toLowerCase()
@@ -592,7 +594,7 @@ const AdminDashboard = () => {
   }).sort((left, right) => (
     new Date(right.submittedAt || right.createdAt).getTime()
     - new Date(left.submittedAt || left.createdAt).getTime()
-  ))
+  )), [approvalSearch, products])
   const productDetailPurchases = productDetails?.purchases
     .map((purchase) => ({
       ...purchase,
@@ -601,12 +603,19 @@ const AdminDashboard = () => {
       )),
     }))
     .filter((purchase) => purchase.matchingItems.length) || []
-  const displayedProducts = products.filter((product) => {
+  const displayedProducts = useMemo(() => products.filter((product) => {
     const query = productCatalogSearch.trim().toLowerCase()
     return !query || `${product.name} ${product.brand || ''} ${product.category || ''} ${product.department || ''} ${product.seller?.name || ''} ${product.seller?.email || ''}`
       .toLowerCase()
       .includes(query)
-  })
+  }), [productCatalogSearch, products])
+  const productsPerPage = 25
+  const productPageCount = Math.max(1, Math.ceil(displayedProducts.length / productsPerPage))
+  const currentProductPage = Math.min(productPage, productPageCount)
+  const paginatedProducts = displayedProducts.slice(
+    (currentProductPage - 1) * productsPerPage,
+    currentProductPage * productsPerPage,
+  )
   const approvalCount = categoryRequests.length
   const activeDepartment = departmentCatalog.find(({ slug }) => slug === form.department)
   const overviewRevenueMax = Math.max(0, ...(overviewSales?.days || []).map(({ revenue }) => revenue))
@@ -619,6 +628,13 @@ const AdminDashboard = () => {
       y: 190 - (day.revenue / maximum) * 142,
     }))
   }, [overviewRevenueMax, overviewSales])
+  const activeOverviewSalesPoint = overviewSalesPoints.find(({ date }) => date === activeOverviewSalesDate)
+  const activeOverviewSalesPosition = activeOverviewSalesPoint
+    ? {
+        left: `${Math.min(88, Math.max(12, (activeOverviewSalesPoint.x / 700) * 100))}%`,
+        top: `${(activeOverviewSalesPoint.y / 252) * 100}%`,
+      }
+    : undefined
   const overviewSalesPath = overviewSalesPoints
     .map(({ x, y }, index) => `${index === 0 ? 'M' : 'L'} ${x} ${y}`)
     .join(' ')
@@ -819,7 +835,7 @@ const AdminDashboard = () => {
     return () => { active = false }
   }, [activeSection, salesFrom, salesTo])
 
-  const openEditor = (product = null) => {
+  const openEditor = useCallback((product = null) => {
     setEditor(product || {})
     const departmentSlug = product?.department
       || departmentCatalog.find((department) => department.subcategories.some(({ name }) => name === product?.category))?.slug
@@ -865,7 +881,27 @@ const AdminDashboard = () => {
       isActive: product.isActive,
     } : emptyProduct)
     setError('')
-  }
+  }, [departmentCatalog])
+
+  useEffect(() => {
+    const handleAgentProductEdit = (event) => {
+      const { productId, productName, stock } = event.detail || {}
+      const product = products.find((item) => item._id === productId)
+      if (!product) {
+        setError(`The visible admin catalog does not contain ${productName || 'that product'} yet. Open the products section and try again.`)
+        return
+      }
+      openEditor({
+        ...product,
+        ...(stock !== null && stock !== undefined ? { stock } : {}),
+      })
+      if (stock !== null && stock !== undefined) {
+        setForm((current) => ({ ...current, stock: String(stock) }))
+      }
+    }
+    window.addEventListener('alpha-matx-admin-product-edit', handleAgentProductEdit)
+    return () => window.removeEventListener('alpha-matx-admin-product-edit', handleAgentProductEdit)
+  }, [openEditor, products])
 
   const saveProduct = async (event) => {
     event.preventDefault()
@@ -1515,12 +1551,17 @@ const AdminDashboard = () => {
                     <span className="low-stock-threshold">Alert at {LOW_STOCK_THRESHOLD} or fewer</span>
                   </div>
                   <div className="low-stock-list">
-                    {lowStockProducts.map((product) => (
+                    {lowStockProducts.slice(0, 8).map((product) => (
                       <div className="low-stock-row" key={product._id}>
                         <div><strong>{product.name}</strong><small>ID: {product._id} · {product.stock} left — please arrange replenishment.</small></div>
                         <button className="small-action danger" type="button" onClick={() => openEditor(product)}>Update stock</button>
                       </div>
                     ))}
+                    {lowStockProducts.length > 8 && (
+                      <button className="secondary-button compact-button" type="button" onClick={() => switchSection('products')}>
+                        View all {lowStockProducts.length} products
+                      </button>
+                    )}
                   </div>
                 </section>
               )}
@@ -1555,14 +1596,38 @@ const AdminDashboard = () => {
                           {[54, 96, 138, 180, 208].map((y) => <line className="dashboard-chart-gridline" key={y} x1="24" x2="676" y1={y} y2={y} />)}
                           {overviewSalesArea && <path className="dashboard-chart-area" d={overviewSalesArea} fill="url(#dashboard-revenue-fill)" />}
                           {overviewSalesPath && <path className="dashboard-chart-line" d={overviewSalesPath} stroke="url(#dashboard-revenue-line)" />}
-                          {overviewSalesPoints.map(({ date, x, y }, index) => (
-                            <g className="dashboard-chart-point" key={date} style={{ '--point-delay': `${index * 90}ms` }}>
+                          {overviewSalesPoints.map(({ date, x, y, revenue, orders }, index) => (
+                            <g
+                              className="dashboard-chart-point"
+                              key={date}
+                              style={{ '--point-delay': `${index * 90}ms` }}
+                              role="img"
+                              tabIndex={0}
+                              aria-label={`${new Date(`${date}T12:00:00`).toLocaleDateString('en-PK', { weekday: 'long', day: 'numeric', month: 'long' })}: ${formatPrice(revenue, overviewSales.currency)}, ${orders} orders`}
+                              aria-describedby={activeOverviewSalesDate === date ? 'dashboard-revenue-tooltip' : undefined}
+                              onPointerEnter={() => setActiveOverviewSalesDate(date)}
+                              onPointerLeave={() => setActiveOverviewSalesDate('')}
+                              onFocus={() => setActiveOverviewSalesDate(date)}
+                              onBlur={() => setActiveOverviewSalesDate('')}
+                            >
                               <circle className="dashboard-chart-point-halo" cx={x} cy={y} r="8" />
                               <circle className="dashboard-chart-point-dot" cx={x} cy={y} r="3.5" />
                               <text className="dashboard-chart-date" x={x} y="238" textAnchor="middle">{new Date(`${date}T12:00:00`).toLocaleDateString('en-PK', { weekday: 'short' })}</text>
                             </g>
                           ))}
                         </svg>
+                        {activeOverviewSalesPoint && (
+                          <div
+                            id="dashboard-revenue-tooltip"
+                            className="dashboard-revenue-tooltip"
+                            role="tooltip"
+                            style={activeOverviewSalesPosition}
+                          >
+                            <strong>{formatPrice(activeOverviewSalesPoint.revenue, overviewSales.currency)}</strong>
+                            <span>{new Date(`${activeOverviewSalesPoint.date}T12:00:00`).toLocaleDateString('en-PK', { weekday: 'long', day: 'numeric', month: 'short' })}</span>
+                            <span>{activeOverviewSalesPoint.orders} order{activeOverviewSalesPoint.orders === 1 ? '' : 's'}</span>
+                          </div>
+                        )}
                       </div>
                       {overviewSales.totalRevenue === 0 && <p className="admin-analytics-empty">No paid sales in this date range yet.</p>}
                     </>
@@ -1654,12 +1719,15 @@ const AdminDashboard = () => {
                   type="search"
                   aria-label="Search products"
                   value={productCatalogSearch}
-                  onChange={(event) => setProductCatalogSearch(event.target.value)}
+                  onChange={(event) => {
+                    setProductCatalogSearch(event.target.value)
+                    setProductPage(1)
+                  }}
                   placeholder="Search products, categories, or sellers..."
                 />
               </label>
               <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Product</th><th>Department / subcategory</th><th>Seller</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-                {displayedProducts.map((product) => <tr className="admin-product-row" key={product._id}>
+                {paginatedProducts.map((product) => <tr className="admin-product-row" key={product._id}>
                   <td><div className="admin-product-cell"><img src={resolveMediaUrl(product.imageUrl)} alt="" /><span><strong>{product.name}</strong><small>{product.brand}</small></span></div></td>
                   <td>{departmentCatalog.find(({ slug }) => slug === product.department)?.name || product.department}<small className="table-subline">{product.category}</small></td>
                   <td>{product.seller?.name || 'Dhaaga Studio'}<small className="table-subline">{product.seller ? `Code ${product.seller.accountCode || 3} · ${product.seller.email}` : 'Store-owned listing'}</small></td>
@@ -1676,6 +1744,18 @@ const AdminDashboard = () => {
                 </tr>)}
                 {displayedProducts.length === 0 && <tr><td className="table-empty" colSpan="7">{products.length ? 'No products match your search.' : 'No products in your catalog yet.'}</td></tr>}
               </tbody></table></div>
+              {displayedProducts.length > productsPerPage && (
+                <nav className="admin-product-pagination" aria-label="Product pages">
+                  <span aria-live="polite">
+                    Showing {(currentProductPage - 1) * productsPerPage + 1}–{Math.min(currentProductPage * productsPerPage, displayedProducts.length)} of {displayedProducts.length}
+                  </span>
+                  <div>
+                    <button type="button" className="small-action" disabled={currentProductPage === 1} onClick={() => setProductPage(currentProductPage - 1)}>Previous</button>
+                    <span>Page {currentProductPage} of {productPageCount}</span>
+                    <button type="button" className="small-action" disabled={currentProductPage === productPageCount} onClick={() => setProductPage(currentProductPage + 1)}>Next</button>
+                  </div>
+                </nav>
+              )}
             </section>
           )}
 

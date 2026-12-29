@@ -21,6 +21,7 @@ const SeoMetadata = ({
   description,
   image,
   structuredData,
+  keywords,
   type = 'website',
   robots = 'index, follow',
 }) => {
@@ -33,6 +34,7 @@ const SeoMetadata = ({
 
     document.title = title
     setMetaContent('name', 'description', pageDescription)
+    setMetaContent('name', 'keywords', keywords || '')
     setMetaContent('name', 'robots', robots)
     setMetaContent('property', 'og:title', title)
     setMetaContent('property', 'og:description', pageDescription)
@@ -64,7 +66,7 @@ const SeoMetadata = ({
     } else {
       schemaScript?.remove()
     }
-  }, [description, image, pathname, robots, structuredData, title, type])
+  }, [description, image, keywords, pathname, robots, structuredData, title, type])
 
   return null
 }
